@@ -14,3 +14,16 @@
 4. Integrar persistência e sincronização multiplayer com backend seguro.
 
 As regras ainda não decididas devem permanecer configuráveis ou pendentes, sem serem presumidas no código.
+
+
+## Configuração do Firebase (ambiente local)
+
+1. Crie um projeto no Firebase Console e adicione um aplicativo do tipo Web.
+2. Em Authentication → Sign-in method, habilite **E-mail/senha**.
+3. Copie os dados de configuração do aplicativo Web.
+4. Copie `.env.example` para `.env.local` e preencha as variáveis `VITE_FIREBASE_*`.
+5. Execute `npm install` e depois `npm run dev`.
+
+As variáveis `VITE_*` são configurações do cliente e ficam visíveis no navegador. A segurança dos dados do jogo deverá ser garantida pelas regras do Firebase e por operações confiáveis no servidor; nunca confiar no cliente para distribuir papéis secretos ou validar ações decisivas.
+
+O formulário atual permite criar conta e entrar com e-mail e senha. Salas, entrada como convidado, recuperação de senha e autenticação social ainda serão implementadas em etapas posteriores. Sem as variáveis do Firebase, a interface informa que a configuração está pendente em vez de simular um login.
