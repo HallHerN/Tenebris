@@ -1,6 +1,8 @@
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   type User,
 } from "firebase/auth";
@@ -20,6 +22,13 @@ export function registerWithEmail(email: string, password: string): Promise<User
 
 export function loginWithEmail(email: string, password: string): Promise<User> {
   return signInWithEmailAndPassword(requireAuth(), email.trim(), password)
+    .then((credential) => credential.user);
+}
+
+export function loginWithGoogle(): Promise<User> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  return signInWithPopup(requireAuth(), provider)
     .then((credential) => credential.user);
 }
 
