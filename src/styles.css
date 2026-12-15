@@ -173,3 +173,41 @@ footer {
 .wide-button:disabled { opacity: .6; cursor: wait; }
 .account-email { overflow-wrap: anywhere; color: #e1c7c2 !important; }
 .feedback { max-width: 370px; margin: 14px auto 0; color: #d3a9a8; font: 12px/1.6 Arial, sans-serif; }
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 17px 0 4px;
+  color: #8e7b80;
+  font: 11px Arial, sans-serif;
+  text-transform: uppercase;
+}
+.auth-divider::before, .auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #49343c;
+}
+.google-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  margin-top: 0;
+  border: 1px solid #66545a;
+  background: #f3efed;
+  color: #292326;
+  font: 600 13px Arial, sans-serif;
+}
+.google-button:disabled { opacity: .65; cursor: wait; }
+.google-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  color: #4285f4;
+  font: 700 16px Arial, sans-serif;
+}
