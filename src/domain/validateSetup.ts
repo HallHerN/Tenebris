@@ -12,8 +12,8 @@ export interface SetupValidation {
 export function validateGameSetup(setup: GameSetup): SetupValidation {
   const errors: string[] = [];
 
-  if (!Number.isInteger(setup.playerCount) || setup.playerCount < 3) {
-    errors.push("A partida precisa ter pelo menos 3 jogadores.");
+  if (!Number.isInteger(setup.playerCount) || setup.playerCount < 1) {
+    errors.push("O número de jogadores deve ser um inteiro maior que zero.");
   }
 
   const seenRoles = new Set<string>();
