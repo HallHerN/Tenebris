@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
-import { loginWithEmail, logout, registerWithEmail } from "./services/auth";
+import { loginWithEmail, loginWithGoogle, logout, registerWithEmail } from "./services/auth";
 import { auth, firebaseConfigured } from "./services/firebase";
 
 type AccessMode = "login" | "register";
@@ -40,6 +40,27 @@ function App() {
         "auth/too-many-requests": "Muitas tentativas. Aguarde um pouco e tente novamente.",
       };
       setFeedback(messages[code ?? ""] ?? (error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setFeedback("");
+    setBusy(true);
+    try {
+      await loginWithGoogle();
+      setFeedback("Login com Google realizado.");
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      const messages: Record<string, string> = {
+        "auth/popup-closed-by-user": "A janela de login foi fechada antes de concluir.",
+        "auth/popup-blocked": "O navegador bloqueou a janela. Permita pop-ups e tente novamente.",
+        "auth/unauthorized-domain": "Este domínio ainda não está autorizado no Firebase Authentication.",
+        "auth/account-exists-with-different-credential": "Já existe uma conta com este e-mail usando outro método de acesso.",
+        "auth/operation-not-allowed": "O login com Google não está habilitado no Firebase.",
+      };
+      setFeedback(messages[code ?? ""] ?? (error instanceof Error ? error.message : "Não foi possível entrar com Google."));
     } finally {
       setBusy(false);
     }
@@ -93,6 +114,11 @@ function App() {
               <input id="password" type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} required />
               <button className="primary-button wide-button" type="submit" disabled={busy}>{busy ? "Aguarde..." : mode === "register" ? "Criar minha conta" : "Entrar"}</button>
             </form>
+            <div className="auth-divider"><span>ou</span></div>
+            <button className="google-button wide-button" type="button" onClick={handleGoogleLogin} disabled={busy}>
+              <span className="google-mark" aria-hidden="true">G</span>
+              {busy ? "Aguarde..." : "Continuar com Google"}
+            </button>
           </div>
         )}
         {feedback && <p className="feedback" role="status">{feedback}</p>}
