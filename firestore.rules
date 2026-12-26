@@ -95,6 +95,14 @@ service cloud.firestore {
                 && request.resource.data.item == null
                 && request.resource.data.coins == (resource.data.coins >= 2 ? 5 : resource.data.coins + 3))
               ||
+              ((room().mode == 'ai' ? room().automaticStage == 'day_dice' : room().phase == 'day')
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'diceRoll', 'diceRound'])
+                && (resource.data.diceRound == null || resource.data.diceRound != room().round)
+                && request.resource.data.diceRound == room().round
+                && request.resource.data.diceRoll is int
+                && request.resource.data.diceRoll >= 1 && request.resource.data.diceRoll <= 4
+                && request.resource.data.coins == (resource.data.coins + request.resource.data.diceRoll > 5 ? 5 : resource.data.coins + request.resource.data.diceRoll))
+              ||
               (isVoting()
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
                 && resource.data.coins >= 1
