@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
-import type { GameMode, GamePhase } from "../domain/game";
+import type { GameItem, GameMode, GamePhase, AutomaticStage } from "../domain/game";
 import type { PlayableRole } from "../domain/deck";
 
 export interface RoomInfo {
@@ -13,6 +13,8 @@ export interface RoomInfo {
   phase: GamePhase;
   round: number;
   mode?: GameMode;
+  automaticStage?: AutomaticStage | null;
+  enabledItems?: GameItem[];
 }
 
 export interface RoomPlayer {
@@ -84,12 +86,12 @@ export function setPhase(code: string, phase: GamePhase, round: number): Promise
   return updateDoc(roomRef(code), { phase, round });
 }
 
-/** Grava as cartas e inicia a partida. No modo IA, o Mestre também entra como jogador. */
 export function startGame(
   code: string,
   roles: Record<string, PlayableRole>,
   mode: GameMode,
   master: { id: string; name: string },
+  enabledItems: GameItem[],
 ): Promise<void> {
   const batch = writeBatch(db());
   for (const [uid, role] of Object.entries(roles)) {
@@ -102,8 +104,11 @@ export function startGame(
     });
   }
   batch.update(roomRef(code), {
-    phase: "night", round: 1, mode,
+    phase: mode === "ai" ? "night" : "day",
+    round: 1,
+    mode,
     automaticStage: mode === "ai" ? "night_actions" : null,
+    enabledItems,
   });
   return batch.commit();
 }
