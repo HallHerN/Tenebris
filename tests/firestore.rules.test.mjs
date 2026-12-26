@@ -164,3 +164,32 @@ test("compras não são permitidas enquanto os jogadores ainda estão rolando o 
     item: "harp",
   }));
 });
+
+
+test("Mestre pode publicar metadados de morte para sincronizar o efeito visual", async () => {
+  await seedRoom();
+  const masterDb = testEnv.authenticatedContext("master").firestore();
+  await assertSucceeds(updateDoc(doc(masterDb, roomPath), {
+    lastAction: {
+      actionId: "death-1-p2",
+      type: "death",
+      targetId: "p2",
+      targetName: "p2",
+      round: 1,
+    },
+  }));
+});
+
+test("jogador não pode publicar eventos de morte na sala", async () => {
+  await seedRoom();
+  const playerDb = testEnv.authenticatedContext("p2").firestore();
+  await assertFails(updateDoc(doc(playerDb, roomPath), {
+    lastAction: {
+      actionId: "death-1-p2",
+      type: "death",
+      targetId: "p2",
+      targetName: "p2",
+      round: 1,
+    },
+  }));
+});
