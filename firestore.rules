@@ -52,7 +52,7 @@ service cloud.firestore {
       match /roles/{uid} {
         allow read: if request.auth != null
           && (request.auth.uid == uid
-            || get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid);
+            || (room().mode != 'ai' && room().masterId == request.auth.uid));
 
         allow create, update: if request.auth != null
           && get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid
