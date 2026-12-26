@@ -6,9 +6,10 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/rooms/$(code)).data;
       }
       function isVoting() {
-        return room().mode == 'ai'
-          ? room().automaticStage == 'voting'
-          : room().phase == 'judgment' && room().votingClosed != true;
+        return room().votingClosed != true
+          && (room().mode == 'ai'
+            ? room().automaticStage == 'voting'
+            : room().phase == 'judgment');
       }
       function isShopping() {
         return room().mode == 'ai'
