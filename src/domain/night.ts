@@ -88,7 +88,7 @@ export function planTurn(input: {
   turns: (TurnData & { id: string })[];
   skipUsed: boolean;
   reviveUsed: boolean;
-}): { writes: TurnWrite[]; room: Record<string, unknown>; winner: Winner | null } {
+}): { writes: TurnWrite[]; room: Record<string, string | number | object>; winner: Winner | null } {
   const { round, actorId, actionId, players, turns, skipUsed, reviveUsed } = input;
   const turn = turns.find((item) => item.id === actorId);
   if (!turn || turn.round !== round || turn.state !== "sent" || !turn.action) throw new Error("Não há ação pendente deste jogador.");
@@ -118,7 +118,7 @@ export function planTurn(input: {
 
   const victim = find(result.deaths[0]);
   const hunter = find(result.verdict?.hunterId)?.name;
-  const room: Record<string, unknown> = {};
+  const room: Record<string, string | number | object> = {};
   if (result.verdict) room.announcement = {
     round,
     text: result.verdict.condemned
