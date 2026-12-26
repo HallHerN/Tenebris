@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import type { RoomInfo } from "../services/rooms";
 
 export default function ActionEffect({
@@ -14,7 +15,7 @@ export default function ActionEffect({
   }, [action?.actionId, onComplete]);
 
   if (!action) return null;
-  return (
+  return createPortal(
     <div className="action-effect-backdrop" role="status" aria-live="assertive">
       <div className="action-effect-card">
         <span className="action-effect-kicker">Tenebris · destino selado</span>
@@ -22,6 +23,7 @@ export default function ActionEffect({
         <h2>MORTE</h2>
         <p>{action.targetName} foi declarado(a) morto(a).</p>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

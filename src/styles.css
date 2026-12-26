@@ -522,6 +522,6 @@ html { transition: background-color 700ms ease; }
 .winner-overlay.heroes { background: radial-gradient(circle, #fff3c4, #e9a93a); color: #4a2a05; }
 .winner-overlay.villains { background: radial-gradient(circle, #5a0c1b, #0a0205); color: #ffd9d9; }
 .winner-overlay span { font-size: 96px; line-height: 1; }
-.access-panel .winner-overlay h2 { margin: 0; color: inherit !important; font: 800 clamp(38px, 11vw, 76px)/1.1 Georgia, serif; letter-spacing: .06em; text-transform: uppercase; }
-.access-panel .winner-overlay p { margin: 0; color: inherit !important; font-size: 18px; }
+.winner-overlay h2 { margin: 0; color: inherit; font: 800 clamp(38px, 11vw, 76px)/1.1 Georgia, serif; letter-spacing: .06em; text-transform: uppercase; }
+.winner-overlay p { margin: 0; font-size: 18px; }
 .winner-overlay button { min-height: 48px; padding: 10px 26px; border: 2px solid currentColor; background: transparent; color: inherit; cursor: pointer; }
