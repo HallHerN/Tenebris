@@ -235,3 +235,5 @@ footer {
 .my-card button { width: min(100%, 240px); padding: 0; border: 0; background: none; cursor: pointer; }
 .my-card img { display: block; width: 100%; aspect-ratio: 7 / 12; object-fit: cover; border-radius: 8px; }
 .role-tag { margin-left: auto; color: #d3a9a8; }
+
+footer { position: static; margin-top: 30px; }
