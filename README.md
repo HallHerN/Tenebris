@@ -15,6 +15,11 @@
 
 As regras ainda não decididas devem permanecer configuráveis ou pendentes, sem serem presumidas no código.
 
+## Regras consolidadas e segurança
+
+Consulte [REGRAS_E_MIGRACAO_FIRESTORE.md](docs/REGRAS_E_MIGRACAO_FIRESTORE.md) para as regras de jogo confirmadas, o fluxo da rodada, a compra aleatória e a migração obrigatória de privacidade.
+
+**Atenção:** o documento é uma especificação técnica, não um arquivo de regras pronto para publicar. Não cole as regras atuais no Firebase como se já estivessem corrigidas: o inventário ainda está no documento público dos jogadores e precisa ser migrado para dados privados, com sorteio executado no servidor.
 
 ## Configuração do Firebase (ambiente local)
 
@@ -32,4 +37,4 @@ O acesso permite criar conta (com nome no jogo), entrar com e-mail e senha ou Go
 
 ## Salas
 
-Quem cria a sala é o admin (Mestre) e controla fases e rodadas; os demais entram pelo código. Crie o banco no Firestore e publique o conteúdo de `firestore.rules` em Firestore Database → Regras.
+Quem cria a sala é o admin (Mestre) e controla fases e rodadas; os demais entram pelo código.
