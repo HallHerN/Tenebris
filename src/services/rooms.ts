@@ -252,8 +252,10 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     const room = roomSnapshot.data() as RoomInfo;
     if (room.masterId !== auth?.currentUser?.uid) throw new Error("Somente o Mestre pode concluir a votação.");
     const votingOpen = room.mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment";
-    if (!votingOpen || room.votingClosed === true) throw new Error("A votação não está aberta ou já foi encerrada.");
-    transaction.update(roomRef(code), { votingClosed: true });
+    // Se uma tentativa anterior fechou a votação e falhou durante a apuração,
+    // permite retomar a apuração sem reabrir a entrada de novos votos.
+    if (!votingOpen && room.votingClosed !== true) throw new Error("A votação não está aberta.");
+    if (room.votingClosed !== true) transaction.update(roomRef(code), { votingClosed: true });
   });
 
   // A listagem ocorre apenas depois do fechamento confirmado.
