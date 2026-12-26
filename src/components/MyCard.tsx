@@ -3,16 +3,25 @@ import { CARD_BACK, cardImage, type PlayableRole } from "../domain/deck";
 import { ROLE_LABELS } from "../domain/game";
 import { getCharacterAbility } from "../domain/characterAbilities";
 
-export default function MyCard({ role }: { role: PlayableRole }) {
+export default function MyCard({ role, isDead = false }: { role: PlayableRole; isDead?: boolean }) {
   // Começa virada para ninguém ao lado ver sem querer.
   const [visible, setVisible] = useState(false);
   const ability = getCharacterAbility(role);
   return (
     <div className="my-card">
-      <button type="button" onClick={() => setVisible((value) => !value)} aria-label={visible ? "Esconder minha carta" : "Ver minha carta"}>
-        <img src={visible ? cardImage(role) : CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
+      <button className={isDead ? "my-card-button is-dead" : "my-card-button"} type="button" onClick={() => setVisible((value) => !value)} aria-label={visible ? "Esconder minha carta" : "Ver minha carta"}>
+        <span className="card-art-wrap">
+          <img src={visible ? cardImage(role) : CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
+          {isDead && (
+            <span className="death-stamp" aria-label="Personagem eliminado">
+              <span className="death-sigil" aria-hidden="true">✕</span>
+              <strong>ELIMINADO</strong>
+              <small>ESTA ALMA FOI SILENCIADA</small>
+            </span>
+          )}
+        </span>
       </button>
-      <p>{visible ? ROLE_LABELS[role] : "Toque na carta para ver"}</p>
+      <p className={isDead ? "card-status-dead" : ""}>{isDead ? "Personagem morto" : visible ? ROLE_LABELS[role] : "Toque na carta para ver"}</p>
       {visible && (
         <section className="character-ability" aria-live="polite">
           <h3>Habilidade</h3>
