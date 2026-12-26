@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
-import type { GameItem, GameMode, GamePhase, AutomaticStage } from "../domain/game";
+import type { GameItem, GameMode, GamePhase, AutomaticStage, GuidedStage } from "../domain/game";
 import type { PlayableRole } from "../domain/deck";
 import { resolveVote } from "../domain/gameplay";
 
@@ -15,7 +15,10 @@ export interface RoomInfo {
   round: number;
   mode?: GameMode;
   automaticStage?: AutomaticStage | null;
+  guidedStage?: GuidedStage;
   enabledItems?: GameItem[];
+  votingClosed?: boolean;
+  lastAction?: { actionId: string; type: "death"; targetId: string; targetName: string; round: number };
 }
 
 export interface RoomPlayer {
@@ -89,6 +92,10 @@ export function setPhase(code: string, phase: GamePhase, round: number): Promise
   return updateDoc(roomRef(code), { phase, round });
 }
 
+export function setGuidedProgress(code: string, phase: GamePhase, round: number, guidedStage: GuidedStage): Promise<void> {
+  return updateDoc(roomRef(code), { phase, round, guidedStage, ...(phase === "judgment" ? { votingClosed: false } : {}) });
+}
+
 export function startGame(
   code: string,
   roles: Record<string, PlayableRole>,
@@ -111,6 +118,7 @@ export function startGame(
     round: 1,
     mode,
     automaticStage: mode === "ai" ? "night_actions" : null,
+    guidedStage: mode === "guided" ? "day_dice" : null,
     enabledItems,
   });
   return batch.commit();
@@ -159,7 +167,7 @@ export async function rollRoomDice(code: string, uid: string): Promise<number> {
     if (!roomSnapshot.exists() || !playerSnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
-    const diceOpen = room.mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day";
+    const diceOpen = room.mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day" && room.guidedStage === "day_dice";
     if (!diceOpen) throw new Error("A etapa de rolagem não está aberta.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode rolar o dado.");
     if (player.diceRound === room.round) throw new Error("Você já rolou o dado nesta rodada.");
@@ -182,7 +190,7 @@ export async function purchaseRoomItem(code: string, uid: string, item: GameItem
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
     if (room.phase === "lobby" || room.phase === "finished") throw new Error("As compras não estão abertas.");
-    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day") throw new Error("O período de compras não está aberto.");
+    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping_discussion") throw new Error("O período de compras não está aberto.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode comprar neste momento.");
     if (player.item) throw new Error("Você já possui um item. Devolva-o antes de comprar outro.");
     if (!(room.enabledItems ?? []).includes(item)) throw new Error("Este item não está disponível nesta partida.");
@@ -198,7 +206,7 @@ export async function returnRoomItem(code: string, uid: string): Promise<void> {
     if (!roomSnapshot.exists() || !playerSnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
-    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day") throw new Error("O período de compras não está aberto.");
+    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping_discussion") throw new Error("O período de compras não está aberto.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode trocar itens neste momento.");
     if (!player.item) throw new Error("Você não possui item para devolver.");
     transaction.update(playerRef(code, uid), { coins: Math.min(5, (player.coins ?? 0) + 3), item: null });
@@ -220,7 +228,7 @@ export async function castRoomVote(code: string, uid: string, targetId: string):
     const voter = voterSnapshot.data();
     const target = targetSnapshot.data();
     const votingOpen = room.mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment";
-    if (!votingOpen) throw new Error("A votação não está aberta.");
+    if (!votingOpen || room.votingClosed === true) throw new Error("A votação não está aberta ou já foi encerrada.");
     if (existingVote.exists()) throw new Error("Você já votou nesta rodada.");
     if (voter.status !== "alive" || voter.handcuffed) throw new Error("Seu personagem não pode votar.");
     if (target.status !== "alive") throw new Error("Esse personagem não está vivo.");
@@ -237,20 +245,34 @@ export function watchRoomVotes(code: string, onData: (votes: RoomVote[]) => void
 }
 
 export async function resolveRoomVote(code: string): Promise<{ eliminatedName: string | null; heroesWin: boolean; tied: boolean }> {
-  // O SDK Web não permite transaction.get(query); listamos os IDs e depois
-  // relemos cada documento individualmente dentro da transação.
-  const [playersListed, rolesListed, votesListed] = await Promise.all([
-    getDocs(collection(db(), "rooms", code, "players")),
-    getDocs(collection(db(), "rooms", code, "roles")),
-    getDocs(collection(db(), "rooms", code, "votes")),
-  ]);
-  return runTransaction(db(), async (transaction) => {
+  // Gerado fora da transação para permanecer estável caso o Firestore repita o callback.
+  const actionId = `action-${crypto.randomUUID()}`;
+  // Fecha primeiro a votação. Cada envio de voto lê o documento da sala;
+  // operações concorrentes serão revalidadas após esse fechamento.
+  await runTransaction(db(), async (transaction) => {
     const roomSnapshot = await transaction.get(roomRef(code));
     if (!roomSnapshot.exists()) throw new Error("Sala não encontrada.");
     const room = roomSnapshot.data() as RoomInfo;
     if (room.masterId !== auth?.currentUser?.uid) throw new Error("Somente o Mestre pode concluir a votação.");
     const votingOpen = room.mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment";
-    if (!votingOpen) throw new Error("A votação não está aberta.");
+    // Se uma tentativa anterior fechou a votação e falhou durante a apuração,
+    // permite retomar a apuração sem reabrir a entrada de novos votos.
+    if (!votingOpen && room.votingClosed !== true) throw new Error("A votação não está aberta.");
+    if (room.votingClosed !== true) transaction.update(roomRef(code), { votingClosed: true });
+  });
+
+  // A listagem ocorre apenas depois do fechamento confirmado.
+  const [playersListed, rolesListed, votesListed] = await Promise.all([
+    getDocs(collection(db(), "rooms", code, "players")),
+    getDocs(collection(db(), "rooms", code, "roles")),
+    getDocs(collection(db(), "rooms", code, "votes")),
+  ]);
+  const resolution = await runTransaction(db(), async (transaction) => {
+    const roomSnapshot = await transaction.get(roomRef(code));
+    if (!roomSnapshot.exists()) throw new Error("Sala não encontrada.");
+    const room = roomSnapshot.data() as RoomInfo;
+    if (room.masterId !== auth?.currentUser?.uid) throw new Error("Somente o Mestre pode concluir a votação.");
+    if (room.votingClosed !== true) throw new Error("A votação precisa estar fechada para apuração.");
 
     const [playerSnapshots, roleSnapshots, voteSnapshots] = await Promise.all([
       Promise.all(playersListed.docs.map((item) => transaction.get(item.ref))),
@@ -269,20 +291,32 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     });
     const votes = voteSnapshots.filter((item) => item.exists()).map((item) => ({ voterId: item.id, targetId: item.data().targetId as string }));
     const result = resolveVote(runtimePlayers, votes);
-    if (!result.valid) throw new Error(result.reason ?? "Votação inválida.");
+    if (!result.valid) {
+      // Menos de três votos válidos não encerra a votação definitivamente.
+      // Reabre para que o Mestre possa aguardar os votos restantes.
+      transaction.update(roomRef(code), { votingClosed: false });
+      return null;
+    }
     let eliminatedName: string | null = null;
+    let lastAction: RoomInfo["lastAction"];
     if (result.eliminatedPlayerId) {
       const eliminated = runtimePlayers.find((player) => player.id === result.eliminatedPlayerId);
       eliminatedName = eliminated?.name ?? "Jogador";
       transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, item: null, handcuffed: false });
+      lastAction = {
+        actionId,
+        type: "death", targetId: result.eliminatedPlayerId, targetName: eliminatedName, round: room.round,
+      };
     }
     for (const voteDoc of voteSnapshots) if (voteDoc.exists()) transaction.delete(voteRef(code, voteDoc.id));
     const update = result.heroesWin
-      ? { phase: "finished", automaticStage: "finished" }
+      ? { phase: "finished", automaticStage: "finished", guidedStage: null, votingClosed: true }
       : room.mode === "ai"
-        ? { phase: "night", automaticStage: "night_actions" }
-        : { phase: "night" };
-    transaction.update(roomRef(code), update);
+        ? { phase: "night", automaticStage: "night_actions", guidedStage: null, votingClosed: false }
+        : { phase: "night", guidedStage: null, votingClosed: false };
+    transaction.update(roomRef(code), { ...update, ...(lastAction ? { lastAction } : {}) });
     return { eliminatedName, heroesWin: result.heroesWin, tied: !result.eliminatedPlayerId };
   });
+  if (!resolution) throw new Error("A votação precisa de pelo menos 3 votos válidos. Ela foi reaberta.");
+  return resolution;
 }

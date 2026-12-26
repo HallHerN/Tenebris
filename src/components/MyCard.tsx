@@ -1,16 +1,37 @@
 import { useState } from "react";
 import { CARD_BACK, cardImage, type PlayableRole } from "../domain/deck";
 import { ROLE_LABELS } from "../domain/game";
+import { getCharacterAbility } from "../domain/characterAbilities";
 
-export default function MyCard({ role }: { role: PlayableRole }) {
+export default function MyCard({ role, isDead = false }: { role: PlayableRole; isDead?: boolean }) {
   // Começa virada para ninguém ao lado ver sem querer.
   const [visible, setVisible] = useState(false);
+  const ability = getCharacterAbility(role);
   return (
     <div className="my-card">
-      <button type="button" onClick={() => setVisible((value) => !value)} aria-label={visible ? "Esconder minha carta" : "Ver minha carta"}>
-        <img src={visible ? cardImage(role) : CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
+      <button className={isDead ? "my-card-button is-dead" : "my-card-button"} type="button" onClick={() => setVisible((value) => !value)} aria-label={visible ? "Esconder minha carta" : "Ver minha carta"}>
+        <span className="card-art-wrap">
+          <img src={visible ? cardImage(role) : CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
+          {isDead && (
+            <span className="death-stamp" aria-label="Personagem morto">
+              <span className="death-sigil" aria-hidden="true">✕</span>
+              <strong>MORTO</strong>
+              <small>A VIDA DESTA CARTA SE APAGOU</small>
+            </span>
+          )}
+        </span>
       </button>
-      <p>{visible ? ROLE_LABELS[role] : "Toque na carta para ver"}</p>
+      <p className={isDead ? "card-status-dead" : ""}>{isDead ? "Personagem morto" : visible ? ROLE_LABELS[role] : "Toque na carta para ver"}</p>
+      {visible && (
+        <section className="character-ability" aria-live="polite">
+          <h3>Habilidade</h3>
+          <p>{ability.summary}</p>
+          {ability.status === "defined" && <p className="setup-hint">Regra descrita no livro. A execução automática no jogo ainda está em desenvolvimento.</p>}
+          {ability.status === "no_special_ability" && <p className="setup-hint">Este personagem não possui habilidade especial descrita.</p>}
+          {ability.status === "in_development" && <p className="setup-hint">Personagem em desenvolvimento.</p>}
+          {ability.pending && <p className="setup-hint">Pendente: {ability.pending}</p>}
+        </section>
+      )}
     </div>
   );
 }

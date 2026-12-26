@@ -6,14 +6,15 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/rooms/$(code)).data;
       }
       function isVoting() {
-        return room().mode == 'ai'
-          ? room().automaticStage == 'voting'
-          : room().phase == 'judgment';
+        return room().votingClosed != true
+          && (room().mode == 'ai'
+            ? room().automaticStage == 'voting'
+            : room().phase == 'judgment');
       }
       function isShopping() {
         return room().mode == 'ai'
           ? room().automaticStage == 'shopping'
-          : room().phase == 'day';
+          : room().phase == 'day' && room().guidedStage == 'shopping_discussion';
       }
 
       allow get: if request.auth != null;
@@ -27,18 +28,31 @@ service cloud.firestore {
 
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'enabledItems'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction'])
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
         && request.resource.data.round is int
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['guided', 'ai'])
         && (!('automaticStage' in request.resource.data) || request.resource.data.automaticStage == null
           || request.resource.data.automaticStage in ['night_actions', 'day_dice', 'shopping', 'discussion', 'voting', 'finished'])
-        && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list);
+        && (!('guidedStage' in request.resource.data) || request.resource.data.guidedStage == null
+          || request.resource.data.guidedStage in ['day_dice', 'shopping_discussion'])
+        && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list)
+        && (!('votingClosed' in request.resource.data) || request.resource.data.votingClosed is bool)
+        && (!('lastAction' in request.resource.data) || (
+          request.resource.data.lastAction is map
+          && request.resource.data.lastAction.keys().hasOnly(['actionId', 'type', 'targetId', 'targetName', 'round'])
+          && request.resource.data.lastAction.type == 'death'
+          && request.resource.data.lastAction.actionId is string
+          && request.resource.data.lastAction.targetId is string
+          && request.resource.data.lastAction.targetName is string
+          && request.resource.data.lastAction.targetName.size() <= 24
+          && request.resource.data.lastAction.round is int
+        ));
 
       match /roles/{uid} {
         allow read: if request.auth != null
           && (request.auth.uid == uid
-            || get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid);
+            || (room().mode != 'ai' && room().masterId == request.auth.uid));
 
         allow create, update: if request.auth != null
           && get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid
@@ -95,7 +109,7 @@ service cloud.firestore {
                 && request.resource.data.item == null
                 && request.resource.data.coins == (resource.data.coins >= 2 ? 5 : resource.data.coins + 3))
               ||
-              ((room().mode == 'ai' ? room().automaticStage == 'day_dice' : room().phase == 'day')
+              ((room().mode == 'ai' ? room().automaticStage == 'day_dice' : room().phase == 'day' && room().guidedStage == 'day_dice')
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'diceRoll', 'diceRound'])
                 && (!('diceRound' in resource.data) || resource.data.diceRound != room().round)
                 && request.resource.data.diceRound == room().round
