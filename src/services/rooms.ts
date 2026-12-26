@@ -227,7 +227,7 @@ export async function castRoomVote(code: string, uid: string, targetId: string):
     const voter = voterSnapshot.data();
     const target = targetSnapshot.data();
     const votingOpen = room.mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment";
-    if (!votingOpen) throw new Error("A votação não está aberta.");
+    if (!votingOpen || room.votingClosed === true) throw new Error("A votação não está aberta ou já foi encerrada.");
     if (existingVote.exists()) throw new Error("Você já votou nesta rodada.");
     if (voter.status !== "alive" || voter.handcuffed) throw new Error("Seu personagem não pode votar.");
     if (target.status !== "alive") throw new Error("Esse personagem não está vivo.");
@@ -262,7 +262,7 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     getDocs(collection(db(), "rooms", code, "roles")),
     getDocs(collection(db(), "rooms", code, "votes")),
   ]);
-  return runTransaction(db(), async (transaction) => {
+  const resolution = await runTransaction(db(), async (transaction) => {
     const roomSnapshot = await transaction.get(roomRef(code));
     if (!roomSnapshot.exists()) throw new Error("Sala não encontrada.");
     const room = roomSnapshot.data() as RoomInfo;
@@ -286,7 +286,12 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     });
     const votes = voteSnapshots.filter((item) => item.exists()).map((item) => ({ voterId: item.id, targetId: item.data().targetId as string }));
     const result = resolveVote(runtimePlayers, votes);
-    if (!result.valid) throw new Error(result.reason ?? "Votação inválida.");
+    if (!result.valid) {
+      // Menos de três votos válidos não encerra a votação definitivamente.
+      // Reabre para que o Mestre possa aguardar os votos restantes.
+      transaction.update(roomRef(code), { votingClosed: false });
+      return null;
+    }
     let eliminatedName: string | null = null;
     if (result.eliminatedPlayerId) {
       const eliminated = runtimePlayers.find((player) => player.id === result.eliminatedPlayerId);
@@ -302,4 +307,6 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     transaction.update(roomRef(code), update);
     return { eliminatedName, heroesWin: result.heroesWin, tied: !result.eliminatedPlayerId };
   });
+  if (!resolution) throw new Error("A votação precisa de pelo menos 3 votos válidos. Ela foi reaberta.");
+  return resolution;
 }
