@@ -104,6 +104,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   return (
     <div className="access-panel">
+      <ActionEffect action={activeEffect} onComplete={() => setActiveEffect(null)} />
       <h2>SALA</h2>
       <p className="room-code">{code}</p>
       <p>{PHASE_LABELS[room.phase]}{room.round > 0 && ` · Rodada ${room.round}`}</p>
