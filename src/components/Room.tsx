@@ -100,7 +100,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       <ul className="player-list" aria-label="Jogadores">
         {players.map((player) => (
           <li key={player.id}>
-            <span>{player.name}{player.id === user.uid && " (você)"}{player.status === "dead" ? " · Morto" : ""}{player.handcuffed ? " · Algემado" : ""}</span>
+            <span>{player.name}{player.id === user.uid && " (você)"}{player.status === "dead" ? " · Morto" : ""}{player.handcuffed ? " · Algemado" : ""}</span>
             <span className="role-tag">{player.coins ?? 0} moedas</span>
             {player.item && <span className="role-tag">{ITEM_LABELS[player.item as GameItem] ?? "Item"}</span>}
             {isAdmin && roles[player.id] && <span className="role-tag">{ROLE_LABELS[roles[player.id]]}</span>}
