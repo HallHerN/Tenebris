@@ -245,6 +245,8 @@ export function watchRoomVotes(code: string, onData: (votes: RoomVote[]) => void
 }
 
 export async function resolveRoomVote(code: string): Promise<{ eliminatedName: string | null; heroesWin: boolean; tied: boolean }> {
+  // Gerado fora da transação para permanecer estável caso o Firestore repita o callback.
+  const actionId = `action-${crypto.randomUUID()}`;
   // Fecha primeiro a votação. Cada envio de voto lê o documento da sala;
   // operações concorrentes serão revalidadas após esse fechamento.
   await runTransaction(db(), async (transaction) => {
@@ -302,7 +304,7 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
       eliminatedName = eliminated?.name ?? "Jogador";
       transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, item: null, handcuffed: false });
       lastAction = {
-        actionId: `death-${room.round}-${result.eliminatedPlayerId}`,
+        actionId,
         type: "death", targetId: result.eliminatedPlayerId, targetName: eliminatedName, round: room.round,
       };
     }
