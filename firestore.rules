@@ -2,9 +2,22 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /rooms/{code} {
+      function room() {
+        return get(/databases/$(database)/documents/rooms/$(code)).data;
+      }
+      function isVoting() {
+        return room().mode == 'ai'
+          ? room().automaticStage == 'voting'
+          : room().phase == 'judgment';
+      }
+      function isShopping() {
+        return room().mode == 'ai'
+          ? room().automaticStage == 'shopping'
+          : room().phase == 'day';
+      }
+
       allow get: if request.auth != null;
 
-      // Quem cria a sala vira o admin (Mestre).
       allow create: if request.auth != null
         && code.matches('^[A-Z2-9]{6}$')
         && request.resource.data.keys().hasOnly(['masterId', 'masterName', 'phase', 'round', 'createdAt'])
@@ -12,30 +25,111 @@ service cloud.firestore {
         && request.resource.data.phase == 'lobby'
         && request.resource.data.round == 0;
 
-      // Somente o admin muda fase e rodada.
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'enabledItems'])
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
-        && request.resource.data.round is int;
+        && request.resource.data.round is int
+        && (!('mode' in request.resource.data) || request.resource.data.mode in ['guided', 'ai'])
+        && (!('automaticStage' in request.resource.data) || request.resource.data.automaticStage == null
+          || request.resource.data.automaticStage in ['night_actions', 'day_dice', 'shopping', 'discussion', 'voting', 'finished'])
+        && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list);
 
-      // Cartas secretas: cada jogador lê só a própria; o admin lê todas.
       match /roles/{uid} {
         allow read: if request.auth != null
           && (request.auth.uid == uid
             || get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid);
 
-        // Só o admin sorteia, e apenas antes de a partida começar.
         allow create, update: if request.auth != null
           && get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid
           && get(/databases/$(database)/documents/rooms/$(code)).data.phase == 'lobby'
           && request.resource.data.keys().hasOnly(['role'])
-          && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'peasant'];
+          && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'mimic', 'peasant'];
       }
 
       match /players/{uid} {
-        function room() {
-          return get(/databases/$(database)/documents/rooms/$(code)).data;
+        function playerPath(playerId) {
+          return /databases/$(database)/documents/rooms/$(code)/players/$(playerId);
+        }
+        function votePath(playerId) {
+          return /databases/$(database)/documents/rooms/$(code)/votes/$(playerId);
+        }
+
+        allow read: if request.auth != null
+          && (request.auth.uid == uid
+            || room().masterId == request.auth.uid
+            || exists(playerPath(request.auth.uid)));
+
+        allow create: if request.auth != null
+          && request.auth.uid == uid
+          && (
+            (room().masterId != uid && room().phase == 'lobby')
+            || (room().masterId == uid && getAfter(/databases/$(database)/documents/rooms/$(code)).data.mode == 'ai')
+          )
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt', 'coins', 'status', 'item', 'handcuffed'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 24
+          && request.resource.data.coins == 0
+          && request.resource.data.status == 'alive'
+          && request.resource.data.item == null
+          && request.resource.data.handcuffed == false;
+
+        // O jogador só altera o próprio saldo em uma compra, devolução ou voto
+        // com custo exato; as operações são atômicas com o documento de voto.
+        allow update: if request.auth != null && (
+          (request.auth.uid == uid
+            && resource.data.status == 'alive'
+            && resource.data.handcuffed == false
+            && (
+              (isShopping()
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'item'])
+                && resource.data.item == null
+                && request.resource.data.item in room().enabledItems
+                && resource.data.coins >= 3
+                && request.resource.data.coins == resource.data.coins - 3)
+              ||
+              (isShopping()
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'item'])
+                && resource.data.item != null
+                && request.resource.data.item == null
+                && request.resource.data.coins == (resource.data.coins >= 2 ? 5 : resource.data.coins + 3))
+              ||
+              ((room().mode == 'ai' ? room().automaticStage == 'day_dice' : room().phase == 'day')
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'diceRoll', 'diceRound'])
+                && (!('diceRound' in resource.data) || resource.data.diceRound != room().round)
+                && request.resource.data.diceRound == room().round
+                && request.resource.data.diceRoll is int
+                && request.resource.data.diceRoll >= 1 && request.resource.data.diceRoll <= 4
+                && request.resource.data.coins == (resource.data.coins + request.resource.data.diceRoll > 5 ? 5 : resource.data.coins + request.resource.data.diceRoll))
+              ||
+              (isVoting()
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
+                && resource.data.coins >= 1
+                && request.resource.data.coins == resource.data.coins - 1
+                && !exists(votePath(uid))
+                && existsAfter(votePath(uid))
+                && getAfter(votePath(uid)).data.voterId == uid)
+            ))
+          ||
+          (request.auth.uid == room().masterId
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'item', 'handcuffed'])
+            && request.resource.data.status == 'dead'
+            && request.resource.data.coins == 0
+            && request.resource.data.item == null
+            && request.resource.data.handcuffed == false)
+        );
+
+        allow delete: if request.auth != null
+          && (request.auth.uid == uid || room().masterId == request.auth.uid);
+      }
+
+      match /votes/{uid} {
+        function voterPath() {
+          return /databases/$(database)/documents/rooms/$(code)/players/$(uid);
+        }
+        function targetPath(targetId) {
+          return /databases/$(database)/documents/rooms/$(code)/players/$(targetId);
         }
 
         allow read: if request.auth != null
@@ -45,15 +139,20 @@ service cloud.firestore {
 
         allow create: if request.auth != null
           && request.auth.uid == uid
-          && room().masterId != uid
-          && room().phase == 'lobby'
-          && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
-          && request.resource.data.name is string
-          && request.resource.data.name.size() > 0
-          && request.resource.data.name.size() <= 24;
+          && isVoting()
+          && request.resource.data.keys().hasOnly(['voterId', 'targetId', 'createdAt'])
+          && request.resource.data.voterId == uid
+          && request.resource.data.targetId is string
+          && request.resource.data.targetId != uid
+          && exists(voterPath())
+          && get(voterPath()).data.status == 'alive'
+          && get(voterPath()).data.handcuffed == false
+          && getAfter(voterPath()).data.coins == get(voterPath()).data.coins - 1
+          && exists(targetPath(request.resource.data.targetId))
+          && get(targetPath(request.resource.data.targetId)).data.status == 'alive';
 
-        allow delete: if request.auth != null
-          && (request.auth.uid == uid || room().masterId == request.auth.uid);
+        allow update: if false;
+        allow delete: if request.auth != null && room().masterId == request.auth.uid;
       }
     }
   }
