@@ -295,14 +295,15 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
       return null;
     }
     let eliminatedName: string | null = null;
+    let lastAction: RoomInfo["lastAction"];
     if (result.eliminatedPlayerId) {
       const eliminated = runtimePlayers.find((player) => player.id === result.eliminatedPlayerId);
       eliminatedName = eliminated?.name ?? "Jogador";
       transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, item: null, handcuffed: false });
-      transaction.update(roomRef(code), { lastAction: {
+      lastAction = {
         actionId: `death-${room.round}-${result.eliminatedPlayerId}`,
         type: "death", targetId: result.eliminatedPlayerId, targetName: eliminatedName, round: room.round,
-      } });
+      };
     }
     for (const voteDoc of voteSnapshots) if (voteDoc.exists()) transaction.delete(voteRef(code, voteDoc.id));
     const update = result.heroesWin
@@ -310,7 +311,7 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
       : room.mode === "ai"
         ? { phase: "night", automaticStage: "night_actions", guidedStage: null, votingClosed: false }
         : { phase: "night", guidedStage: null, votingClosed: false };
-    transaction.update(roomRef(code), update);
+    transaction.update(roomRef(code), { ...update, ...(lastAction ? { lastAction } : {}) });
     return { eliminatedName, heroesWin: result.heroesWin, tied: !result.eliminatedPlayerId };
   });
   if (!resolution) throw new Error("A votação precisa de pelo menos 3 votos válidos. Ela foi reaberta.");
