@@ -1,17 +1,15 @@
 /** Serviço do Mestre IA: acompanha as salas automáticas e chama o motor. */
 import { createServer } from "node:http";
 import { cert, initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { step } from "./engine";
 
 const key = process.env.FIREBASE_SERVICE_ACCOUNT;
-if (!key) throw new Error("Defina a variável FIREBASE_SERVICE_ACCOUNT.");
-initializeApp({ credential: cert(JSON.parse(key)) });
-const db = getFirestore();
 
 /** Salas abandonadas deixam de ser acompanhadas depois deste tempo. */
 const MAX_AGE = 6 * 60 * 60 * 1000;
 const active = new Map<string, () => void>();
+let db: Firestore;
 
 function follow(code: string): () => void {
   let timer: NodeJS.Timeout | undefined;
@@ -39,15 +37,26 @@ function follow(code: string): () => void {
   return () => { stopped = true; clearTimeout(timer); listeners.forEach((stop) => stop()); };
 }
 
-db.collection("rooms").where("mode", "==", "ai").where("phase", "in", ["lobby", "night", "day", "judgment"]).onSnapshot((snapshot) => {
-  const wanted = new Set(snapshot.docs
-    .filter((item) => Date.now() - (item.data().createdAt?.toMillis?.() ?? 0) < MAX_AGE)
-    .map((item) => item.id));
-  for (const [code, stop] of active) if (!wanted.has(code)) { stop(); active.delete(code); }
-  for (const code of wanted) if (!active.has(code)) active.set(code, follow(code));
-}, (error) => { console.error(error); process.exit(1); });
+function watchRooms() {
+  db.collection("rooms").where("mode", "==", "ai").where("phase", "in", ["lobby", "night", "day", "judgment"]).onSnapshot((snapshot) => {
+    const wanted = new Set(snapshot.docs
+      .filter((item) => Date.now() - (item.data().createdAt?.toMillis?.() ?? 0) < MAX_AGE)
+      .map((item) => item.id));
+    for (const [code, stop] of active) if (!wanted.has(code)) { stop(); active.delete(code); }
+    for (const code of wanted) if (!active.has(code)) active.set(code, follow(code));
+  }, (error) => { console.error(error); process.exit(1); });
+}
+
+// Sem a chave o serviço sobe mesmo assim e avisa o que falta.
+if (key) {
+  initializeApp({ credential: cert(JSON.parse(key)) });
+  db = getFirestore();
+  watchRooms();
+} else {
+  console.warn("Defina a variável FIREBASE_SERVICE_ACCOUNT.");
+}
 
 createServer((_request, response) => {
   response.writeHead(200, { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" });
-  response.end("Mestre Tenebris no ar");
+  response.end(key ? "Mestre Tenebris no ar" : "Mestre Tenebris aguardando a chave do Firebase");
 }).listen(Number(process.env.PORT ?? 3000));
