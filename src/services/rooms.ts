@@ -299,6 +299,10 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
       const eliminated = runtimePlayers.find((player) => player.id === result.eliminatedPlayerId);
       eliminatedName = eliminated?.name ?? "Jogador";
       transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, item: null, handcuffed: false });
+      transaction.update(roomRef(code), { lastAction: {
+        actionId: `death-${room.round}-${result.eliminatedPlayerId}`,
+        type: "death", targetId: result.eliminatedPlayerId, targetName: eliminatedName, round: room.round,
+      } });
     }
     for (const voteDoc of voteSnapshots) if (voteDoc.exists()) transaction.delete(voteRef(code, voteDoc.id));
     const update = result.heroesWin
