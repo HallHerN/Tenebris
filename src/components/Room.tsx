@@ -5,7 +5,7 @@ import { dealRoles, type PlayableRole, type RoleCounts } from "../domain/deck";
 import Setup from "./Setup";
 import MyCard from "./MyCard";
 import {
-  castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, returnRoomItem,
+  castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, returnRoomItem, rollRoomDice,
   roomErrorMessage, setPhase, startGame, watchAllRoles, watchMyRole, watchPlayers,
   watchRoom, watchRoomVotes, type RoomInfo, type RoomPlayer, type RoomVote,
 } from "../services/rooms";
@@ -121,6 +121,26 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
               id: user.uid, name: room.masterName,
             }, enabledItems);
           })} />
+      )}
+
+      {started && me && (mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day") && (
+        <section className="game-action-section">
+          <h3>Rolagem do D4</h3>
+          <p className="setup-hint">Role uma vez por rodada. O resultado é convertido em moedas, com limite de 5 moedas no total.</p>
+          {me.diceRound === room.round ? (
+            <p className="vote-count">Você tirou {me.diceRoll} e recebeu as moedas correspondentes.</p>
+          ) : (
+            <button className="primary-button wide-button" type="button"
+              disabled={busy || me.status !== "alive" || me.handcuffed}
+              onClick={() => run(async () => {
+                const result = await rollRoomDice(code, user.uid);
+                setNotice(`Você tirou ${result} no D4.`);
+              })}>
+              Rolar D4
+            </button>
+          )}
+          {me.handcuffed && <p className="setup-hint">Você está algemado e não pode rolar o dado.</p>}
+        </section>
       )}
 
       {shoppingOpen && me && (
