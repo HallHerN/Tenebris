@@ -86,6 +86,7 @@ service cloud.firestore {
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'item'])
                 && resource.data.item == null
                 && request.resource.data.item in room().enabledItems
+                && resource.data.coins >= 3
                 && request.resource.data.coins == resource.data.coins - 3)
               ||
               (isShopping()
@@ -96,6 +97,7 @@ service cloud.firestore {
               ||
               (isVoting()
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
+                && resource.data.coins >= 1
                 && request.resource.data.coins == resource.data.coins - 1
                 && !exists(votePath(uid))
                 && existsAfter(votePath(uid))
