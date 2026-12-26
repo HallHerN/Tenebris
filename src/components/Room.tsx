@@ -16,9 +16,8 @@ const PHASE_LABELS: Record<GamePhase, string> = {
 };
 type GuidedNext = { phase: GamePhase; guidedStage: RoomInfo["guidedStage"]; label: string; newRound?: boolean };
 function getGuidedNext(room: RoomInfo): GuidedNext | undefined {
-  if (room.phase === "day" && room.guidedStage === "day_dice") return { phase: "day", guidedStage: "shopping", label: "Encerrar rolagens e abrir loja" };
-  if (room.phase === "day" && room.guidedStage === "shopping") return { phase: "day", guidedStage: "discussion", label: "Encerrar compras e iniciar discussão" };
-  if (room.phase === "day" && room.guidedStage === "discussion") return { phase: "judgment", guidedStage: null, label: "Abrir votação" };
+  if (room.phase === "day" && room.guidedStage === "day_dice") return { phase: "day", guidedStage: "shopping_discussion", label: "Abrir compras e discussão" };
+  if (room.phase === "day" && room.guidedStage === "shopping_discussion") return { phase: "judgment", guidedStage: null, label: "Encerrar discussão e abrir votação" };
   if (room.phase === "judgment") return { phase: "night", guidedStage: null, label: "Anoitecer" };
   if (room.phase === "night") return { phase: "day", guidedStage: "day_dice", label: "Amanhecer (nova rodada)", newRound: true };
   return undefined;
@@ -82,7 +81,10 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const next = mode === "guided" ? getGuidedNext(room) : undefined;
   const currentRole = roles[user.uid];
   const me = players.find((player) => player.id === user.uid);
-  const shoppingOpen = started && (mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping");
+  const shoppingOpen = started && (mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion");
+  const diceEligiblePlayers = players.filter((player) => player.status === "alive" && !player.handcuffed);
+  const diceRolledCount = diceEligiblePlayers.filter((player) => player.diceRound === room.round).length;
+  const allDiceRolled = diceEligiblePlayers.length > 0 && diceRolledCount === diceEligiblePlayers.length;
   const votingOpen = started && (mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment");
   const canVote = Boolean(me && me.status === "alive" && !me.handcuffed && (me.coins ?? 0) >= 1 && !votes.some((vote) => vote.voterId === user.uid));
   const targets = players.filter((player) => player.id !== user.uid && player.status === "alive");
@@ -95,7 +97,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       <p>Modo: {mode === "ai" ? "Mestre IA" : "Mestre Guia"}</p>
       {room.enabledItems?.length ? <p className="setup-hint">Itens ativos: {room.enabledItems.map((item) => ITEM_LABELS[item]).join(", ")}</p> : null}
       {mode === "guided" && started && room.phase === "day" && room.guidedStage && (
-        <p className="setup-hint">Etapa da rodada: {room.guidedStage === "day_dice" ? "Rolagem do D4" : room.guidedStage === "shopping" ? "Compras" : "Discussão"}.</p>
+        <p className="setup-hint">Etapa da rodada: {room.guidedStage === "day_dice" ? "Rolagem do D4" : "Compras e discussão"}.</p>
       )}
       {mode === "ai" && started && room.phase !== "finished" && (
         <p className="setup-hint">Etapa automática: {STAGE_LABELS[room.automaticStage ?? "night_actions"]}</p>
@@ -134,6 +136,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
         <section className="game-action-section">
           <h3>Rolagem do D4</h3>
           <p className="setup-hint">Role uma vez por rodada. O resultado é convertido em moedas, com limite de 5 moedas no total.</p>
+          <p className="vote-count">{diceRolledCount} de {diceEligiblePlayers.length} jogadores aptos já rolaram.</p>
           {me.diceRound === room.round ? (
             <p className="vote-count">Você tirou {me.diceRoll} e recebeu as moedas correspondentes.</p>
           ) : (
@@ -153,7 +156,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {shoppingOpen && me && (
         <section className="game-action-section">
           <h3>Loja da partida</h3>
-          <p className="setup-hint">Cada item custa 3 moedas. Você pode comprar durante esta etapa, mas carregar apenas um item.</p>
+          <p className="setup-hint">Compras e discussão acontecem ao mesmo tempo. Cada item custa 3 moedas; você pode comprar durante a conversa, mas carregar apenas um item.</p>
           {me.item ? (
             <div className="current-item">
               <span>Seu item: <strong>{ITEM_LABELS[me.item as GameItem] ?? me.item}</strong></span>
@@ -210,7 +213,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       )}
 
       {isAdmin && next && (
-        <button className="primary-button wide-button" type="button" disabled={busy || players.length === 0}
+        <button className="primary-button wide-button" type="button" disabled={busy || players.length === 0 || (mode === "guided" && room.phase === "day" && room.guidedStage === "day_dice" && !allDiceRolled)}
           onClick={() => run(() => setGuidedProgress(code, next.phase, room.round + (next.newRound ? 1 : 0), next.guidedStage ?? null))}>
           {next.label}
         </button>
