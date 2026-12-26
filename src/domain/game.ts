@@ -14,7 +14,7 @@ export type GameItem = (typeof GAME_ITEMS)[number];
 export type PlayerStatus = "alive" | "dead";
 export type GameMode = "guided" | "ai";
 export type AutomaticStage = "night_actions" | "day_dice" | "shopping" | "discussion" | "voting" | "finished";
-export type GuidedStage = "day_dice" | "shopping" | "discussion" | null;
+export type GuidedStage = "day_dice" | "shopping_discussion" | null;
 
 export interface RoleSelection { role: CharacterRole; quantity: number; }
 export interface GameSetup {
