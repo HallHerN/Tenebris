@@ -8,6 +8,7 @@ import ActionEffect from "./ActionEffect";
 import ItemCard from "./ItemCard";
 import Countdown, { DEFAULT_MINUTES } from "./Countdown";
 import NightTurn from "./NightTurn";
+import { useKeepMasterAwake } from "../services/aiMaster";
 import NightMaster from "./NightMaster";
 import { isVillain } from "../domain/night";
 import {
@@ -17,7 +18,7 @@ import {
 import {
   castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, returnRoomItem, rollRoomDice,
   roomErrorMessage, setGuidedProgress, setPhase, startGame, watchAllRoles, watchMyRole, watchPlayers,
-  watchRoom, watchRoomVotes, type RoomInfo, type RoomPlayer, type RoomVote,
+  watchRoom, watchRoomVotes, requestAiStart, type RoomInfo, type RoomPlayer, type RoomVote,
 } from "../services/rooms";
 
 const PHASE_LABELS: Record<GamePhase, string> = {
@@ -99,7 +100,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     return () => { stopInventory(); stopTurns(); };
   }, [code, started, isAdmin, room?.mode]);
 
-  const villain = !isAdmin && isVillain(roles[user.uid]);
+  const villain = (!isAdmin || mode === "ai") && isVillain(roles[user.uid]);
+  useKeepMasterAwake(Boolean(room && room.phase !== "finished" && (room.phase === "lobby" || mode === "ai")));
   useEffect(() => {
     if (!villain) return;
     return watchEvilTeam(code, setTeam, (reason) => setError(roomErrorMessage(reason)));
@@ -142,7 +144,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const shoppingOpen = started && (revivedNow || (mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion"));
   const myItem = inventory[user.uid]?.item ?? null;
   const myTurn = turns[user.uid]?.round === room.round ? turns[user.uid] : undefined;
-  const night = started && mode === "guided" && room.phase === "night";
+  const night = started && room.phase === "night";
+  const guidedMaster = isAdmin && mode === "guided";
   const devilPending = players.some((player) => roles[player.id] === "devil" && player.status === "alive" && !player.handcuffed
     && !(turns[player.id]?.round === room.round && turns[player.id]?.state === "done"));
   const discussionStart = typeof room.discussionStartedAt === "number" ? room.discussionStartedAt : room.discussionStartedAt?.toMillis?.();
@@ -173,11 +176,18 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       {room.announcement?.round === room.round && <p className="feedback" role="status">{room.announcement.text}</p>}
 
+      {room.phase === "lobby" && room.startRequest && <p className="feedback" role="status">Chamando o Mestre IA... na primeira vez pode levar cerca de 1 minuto.</p>}
+      {mode === "ai" && night && room.phase !== "finished" && myTurn?.state !== "open" && <p className="setup-hint">A vila dorme. Aguarde a sua vez.</p>}
+      {mode === "ai" && night && myTurn?.state === "open" && myTurn.deadline && <Countdown startedAt={myTurn.deadline - 120_000} minutes={2} label="Sua vez" />}
+      {mode === "ai" && (room.automaticStage === "day_dice" || room.automaticStage === "voting") && room.stageEndsAt && (
+        <Countdown startedAt={room.stageEndsAt - 120_000} minutes={2} label={room.automaticStage === "voting" ? "Tempo de votação" : "Tempo para rolar o dado"} />
+      )}
+
       {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []} />}
 
       {started && myItem && <ItemCard key={myItem} item={myItem} />}
 
-      {mode === "guided" && room.phase === "day" && room.guidedStage === "shopping_discussion" && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
+      {(mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion") && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
 
       {night && me && currentRole && me.status === "alive" && !me.handcuffed && myTurn?.state === "open" && (
         <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true} reviveUsed={inventory[user.uid]?.reviveUsed === true}
@@ -186,7 +196,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {night && myTurn && myTurn.state !== "open" && currentRole === "worshipper" && <p className="setup-hint">Você acordou com o Diabo.</p>}
       {night && myTurn?.state === "sent" && <p className="setup-hint">Escolha enviada. Aguarde o Mestre.</p>}
 
-      {night && isAdmin && (
+      {night && guidedMaster && (
         <NightMaster players={players} roles={roles} turns={turns} round={room.round} busy={busy}
           onCall={(acting, companions) => run(() => callPlayers(code, room.round, acting, companions))}
           onSkip={(uid) => run(() => skipTurn(code, uid, room.round))}
@@ -211,11 +221,11 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {isAdmin && room.phase === "lobby" && (
         <Setup playerCount={players.filter((player) => player.id !== room.masterId).length} busy={busy}
           onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[], discussionMinutes: number) => run(() => {
+            if (selectedMode === "ai") {
+              return requestAiStart(code, { id: user.uid, name: room.masterName }, players.some((player) => player.id === user.uid), counts, enabledItems, discussionMinutes);
+            }
             const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
-            if (selectedMode === "ai") ids.push(user.uid);
-            return startGame(code, dealRoles(ids, counts), selectedMode, {
-              id: user.uid, name: room.masterName,
-            }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), discussionMinutes);
+            return startGame(code, dealRoles(ids, counts), { id: user.uid }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), discussionMinutes);
           })} />
       )}
 
@@ -275,7 +285,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
               </button>
             </div>
           )}
-          {isAdmin && (
+          {guidedMaster && (
             <button className="secondary-button wide-button" type="button" disabled={busy || votes.length < 3}
               onClick={() => run(async () => {
                 const result = await resolveRoomVote(code);
@@ -292,16 +302,13 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
         </section>
       )}
 
-      {isAdmin && next && (
+      {guidedMaster && next && (
         <button className="primary-button wide-button" type="button" disabled={busy || players.length === 0 || (room.phase === "night" && devilPending) || (mode === "guided" && room.phase === "day" && room.guidedStage === "day_dice" && !allDiceRolled)}
           onClick={() => run(() => setGuidedProgress(code, next.phase, room.round + (next.newRound ? 1 : 0), next.guidedStage ?? null))}>
           {next.label}
         </button>
       )}
-      {isAdmin && mode === "ai" && started && room.phase !== "finished" && (
-        <p className="setup-hint">A sequência do Mestre IA está configurada, mas o controlador automático e as ações noturnas ainda precisam de backend.</p>
-      )}
-      {isAdmin && room.phase !== "lobby" && room.phase !== "finished" && (
+      {guidedMaster && room.phase !== "lobby" && room.phase !== "finished" && (
         <button className="secondary-button wide-button" type="button" disabled={busy}
           onClick={() => { if (window.confirm("Encerrar a partida?")) run(() => setPhase(code, "finished", room.round)); }}>
           Encerrar partida

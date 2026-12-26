@@ -1,0 +1,88 @@
+import { after, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import { initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { step } from "../engine";
+
+const projectId = "demo-tenebris-rules";
+const app = initializeApp({ projectId });
+const db = getFirestore(app);
+const room = db.collection("rooms").doc("IAIAIA");
+const get = async (path: string) => (await room.firestore.doc(`rooms/IAIAIA${path}`).get()).data()!;
+const ids = ["p1", "p2", "p3", "p4", "p5"];
+let now = 1_000_000;
+
+beforeEach(async () => {
+  await db.recursiveDelete(room);
+  await room.set({ masterId: "p1", masterName: "p1", phase: "lobby", round: 0, mode: "ai", discussionMinutes: 1,
+    startRequest: { counts: { devil: 1, peasant: 4 } } });
+  for (const id of ids) await room.collection("players").doc(id).set({ name: id, coins: 0, status: "alive", handcuffed: false });
+});
+after(() => db.terminate());
+
+async function advance() {
+  let result = await step(db, "IAIAIA", now);
+  while (result.again) result = await step(db, "IAIAIA", now);
+  return result;
+}
+const openTurn = async () => (await room.collection("turns").where("state", "==", "open").get()).docs[0];
+const roleOf = async (id: string) => (await get(`/roles/${id}`)).role;
+
+test("uma partida completa: noite, dados, discussão, votação e vitória", async () => {
+  await advance();
+  assert.equal((await get("")).automaticStage, "night_actions");
+  const roles = await Promise.all(ids.map(roleOf));
+  const devil = ids[roles.indexOf("devil")];
+  const victim = ids.find((id) => id !== devil)!;
+
+  // Quatro camponeses passam (um deles por estouro de tempo); o Diabo é o último.
+  for (let i = 0; i < 4; i++) {
+    const turn = await openTurn();
+    assert.notEqual(turn.id, devil);
+    if (i === 0) now += 120_001;
+    else await turn.ref.update({ state: "sent", action: "pass", targetId: null });
+    await advance();
+  }
+  const last = await openTurn();
+  assert.equal(last.id, devil);
+  await last.ref.update({ state: "sent", action: "kill", targetId: victim });
+  await advance();
+  assert.equal((await get(`/players/${victim}`)).status, "dead");
+  assert.equal((await get("")).automaticStage, "day_dice");
+  assert.equal((await get("")).round, 2);
+
+  now += 120_001;
+  await advance();
+  assert.equal((await get("")).automaticStage, "shopping");
+  now += 60_001;
+  const alive = ids.filter((id) => id !== victim);
+  for (const id of alive) await room.collection("players").doc(id).update({ coins: 2 });
+  await advance();
+  assert.equal((await get("")).automaticStage, "voting");
+
+  for (const id of alive.filter((id) => id !== devil)) await room.collection("votes").doc(id).set({ voterId: id, targetId: devil });
+  await room.collection("votes").doc(devil).set({ voterId: devil, targetId: alive.find((id) => id !== devil) });
+  await advance();
+  const end = await get("");
+  assert.equal(end.phase, "finished");
+  assert.equal(end.winner, "heroes");
+});
+
+test("sem Diabo a partida não começa", async () => {
+  await room.update({ startRequest: { counts: { peasant: 5 } } });
+  await advance();
+  const data = await get("");
+  assert.equal(data.phase, "lobby");
+  assert.equal(data.startRequest, undefined);
+});
+
+test("votação sem 3 votos devolve a moeda e volta para a noite", async () => {
+  await advance();
+  await room.update({ phase: "judgment", automaticStage: "voting", stageEndsAt: now + 120_000 });
+  await room.collection("players").doc("p1").update({ coins: 1 });
+  await room.collection("votes").doc("p1").set({ voterId: "p1", targetId: "p2" });
+  now += 120_001;
+  await step(db, "IAIAIA", now);
+  assert.equal((await get("/players/p1")).coins, 2);
+  assert.equal((await get("")).automaticStage, "night_actions");
+});

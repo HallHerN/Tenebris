@@ -41,3 +41,14 @@ Quem cria a sala é o admin (Mestre) e controla fases e rodadas; os demais entra
 3. Noite: o Mestre chama cada jogador; o Diabo e o Adorador ficam por último. O Mestre aplica cada ação.
 
 Itens e moedas seguem privacidade diferente: as moedas são públicas, o inventário (`rooms/{code}/inventory`) só é visto pelo dono e pelo Mestre.
+
+## Mestre IA
+
+O Mestre automático é um serviço Node em `server/` (Web Service no Render).
+
+- Root Directory: vazio (usa `src/domain` do repositório)
+- Build: `npm install --prefix server`
+- Start: `npm start --prefix server`
+- Variável: `FIREBASE_SERVICE_ACCOUNT` (JSON da chave de serviço; nunca coloque no Git)
+
+No site, defina `VITE_MASTER_URL` com o endereço do serviço para habilitar o modo.

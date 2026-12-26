@@ -1,0 +1,53 @@
+/** Serviço do Mestre IA: acompanha as salas automáticas e chama o motor. */
+import { createServer } from "node:http";
+import { cert, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { step } from "./engine";
+
+const key = process.env.FIREBASE_SERVICE_ACCOUNT;
+if (!key) throw new Error("Defina a variável FIREBASE_SERVICE_ACCOUNT.");
+initializeApp({ credential: cert(JSON.parse(key)) });
+const db = getFirestore();
+
+/** Salas abandonadas deixam de ser acompanhadas depois deste tempo. */
+const MAX_AGE = 6 * 60 * 60 * 1000;
+const active = new Map<string, () => void>();
+
+function follow(code: string): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  let running = false;
+  let dirty = false;
+  let stopped = false;
+  async function run() {
+    if (running) { dirty = true; return; }
+    running = true;
+    clearTimeout(timer);
+    try {
+      let result;
+      do { dirty = false; result = await step(db, code); } while (!stopped && (result.again || dirty));
+      if (!stopped && result.wakeAt) timer = setTimeout(run, Math.max(0, result.wakeAt - Date.now()) + 200);
+    } catch (error) {
+      console.error(code, error);
+      if (!stopped) timer = setTimeout(run, 5000);
+    } finally {
+      running = false;
+    }
+  }
+  const room = db.collection("rooms").doc(code);
+  const fail = (error: Error) => console.error(code, error);
+  const listeners = [room.onSnapshot(run, fail), ...["players", "turns", "votes"].map((name) => room.collection(name).onSnapshot(run, fail))];
+  return () => { stopped = true; clearTimeout(timer); listeners.forEach((stop) => stop()); };
+}
+
+db.collection("rooms").where("mode", "==", "ai").where("phase", "in", ["lobby", "night", "day", "judgment"]).onSnapshot((snapshot) => {
+  const wanted = new Set(snapshot.docs
+    .filter((item) => Date.now() - (item.data().createdAt?.toMillis?.() ?? 0) < MAX_AGE)
+    .map((item) => item.id));
+  for (const [code, stop] of active) if (!wanted.has(code)) { stop(); active.delete(code); }
+  for (const code of wanted) if (!active.has(code)) active.set(code, follow(code));
+}, (error) => { console.error(error); process.exit(1); });
+
+createServer((_request, response) => {
+  response.writeHead(200, { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" });
+  response.end("Mestre Tenebris no ar");
+}).listen(Number(process.env.PORT ?? 3000));

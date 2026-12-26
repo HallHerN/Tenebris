@@ -262,3 +262,18 @@ test("criar sala, entrar e iniciar a partida como o site faz", async () => {
   });
   await assertSucceeds(batch.commit());
 });
+
+test("no modo IA o criador não espia nem mexe na partida", async () => {
+  await seedRoom({ mode: "ai", phase: "night", automaticStage: "night_actions" });
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `${roomPath}/turns/p1`), { round: 1, state: "open", action: null, targetId: null });
+    await setDoc(doc(context.firestore(), `${roomPath}/team/evil`), { members: [] });
+  });
+  const creator = testEnv.authenticatedContext("master").firestore();
+  await assertFails(getDoc(doc(creator, rolePath("p1"))));
+  await assertFails(getDoc(doc(creator, inventoryPath("p1"))));
+  await assertFails(getDoc(doc(creator, `${roomPath}/turns/p1`)));
+  await assertFails(getDoc(doc(creator, `${roomPath}/team/evil`)));
+  await assertFails(updateDoc(doc(creator, roomPath), { mode: "guided" }));
+  await assertFails(updateDoc(doc(creator, playerPath("p2")), { status: "dead", coins: 0, handcuffed: false }));
+});

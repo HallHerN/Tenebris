@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { PLAYABLE_ROLES, type RoleCounts } from "../domain/deck";
 import { GAME_ITEMS, ITEM_LABELS, ROLE_LABELS, type GameItem, type GameMode } from "../domain/game";
 import { DEFAULT_MINUTES } from "./Countdown";
+import { MASTER_URL } from "../services/aiMaster";
 import { validateGameSetup } from "../domain/validateSetup";
 
 export default function Setup({ playerCount, busy, onStart }: {
@@ -32,12 +33,12 @@ export default function Setup({ playerCount, busy, onStart }: {
       <h2>MODO DE JOGO</h2>
       <div className="mode-switch" role="group" aria-label="Modo de jogo">
         <button type="button" className={mode === "guided" ? "selected" : ""} aria-pressed={mode === "guided"} onClick={() => setMode("guided")}>Mestre Guia</button>
-        <button type="button" className={mode === "ai" ? "selected" : ""} aria-pressed={mode === "ai"} disabled title="Em desenvolvimento">Mestre IA (em breve)</button>
+        <button type="button" className={mode === "ai" ? "selected" : ""} aria-pressed={mode === "ai"} disabled={!MASTER_URL} onClick={() => setMode("ai")}>{MASTER_URL ? "Mestre IA" : "Mestre IA (em breve)"}</button>
       </div>
       <p className="setup-hint">
         {mode === "guided"
           ? "O Mestre conduz as fases e não recebe uma carta."
-          : "O Mestre recebe uma carta e joga. A sequência automática organiza os turnos e as fases."}
+          : "Você recebe uma carta e joga. O sistema sorteia, chama cada um à noite, controla o tempo e conta os votos."}
       </p>
 
       <h2>TEMPO DE DISCUSSÃO</h2>

@@ -75,3 +75,57 @@ export function resolveNightAction(input: {
   result.winner = winnerOf(after);
   return result;
 }
+
+export interface TurnData { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; }
+export interface TurnWrite { group: "players" | "inventory" | "turns"; id: string; data: Record<string, string | number | boolean | null>; }
+
+/** Tudo o que muda no banco quando a ação de um jogador é aplicada. */
+export function planTurn(input: {
+  round: number;
+  actorId: string;
+  actionId: string;
+  players: (NightPlayer & { name: string })[];
+  turns: (TurnData & { id: string })[];
+  skipUsed: boolean;
+  reviveUsed: boolean;
+}): { writes: TurnWrite[]; room: Record<string, unknown>; winner: Winner | null } {
+  const { round, actorId, actionId, players, turns, skipUsed, reviveUsed } = input;
+  const turn = turns.find((item) => item.id === actorId);
+  if (!turn || turn.round !== round || turn.state !== "sent" || !turn.action) throw new Error("Não há ação pendente deste jogador.");
+  const result = resolveNightAction({
+    players, actorId, action: turn.action, targetId: turn.targetId, skipUsed, reviveUsed,
+    protectedIds: turns.filter((item) => item.round === round && item.state === "done" && item.action === "protect" && item.targetId)
+      .map((item) => item.targetId!),
+  });
+  const find = (id?: string) => players.find((player) => player.id === id);
+  const writes: TurnWrite[] = [];
+  const write = (group: TurnWrite["group"], id: string, data: TurnWrite["data"]) => writes.push({ group, id, data });
+
+  for (const id of result.deaths) {
+    write("players", id, { status: "dead", coins: 0, handcuffed: false });
+    write("inventory", id, { item: null });
+  }
+  if (result.revivedId) {
+    // Volta sem moedas e sem itens, e recupera as habilidades (livro, 9.2).
+    write("players", result.revivedId, { status: "alive", coins: 0, revivedRound: round });
+    write("inventory", result.revivedId, { skipUsed: false, reviveUsed: false });
+  }
+  if (result.usedRevive) write("inventory", actorId, { reviveUsed: true });
+  // Julgamento do Caçador: cada votante paga 1 moeda.
+  for (const id of result.verdict?.voterIds ?? []) write("players", id, { coins: find(id)!.coins - 1 });
+  if (result.usedSkip) write("inventory", actorId, { skipUsed: true });
+  write("turns", actorId, { state: "done" });
+
+  const victim = find(result.deaths[0]);
+  const hunter = find(result.verdict?.hunterId)?.name;
+  const room: Record<string, unknown> = {};
+  if (result.verdict) room.announcement = {
+    round,
+    text: result.verdict.condemned
+      ? `${hunter} atirou e errou. A vila votou (${result.verdict.voterIds.length} votos) e ele foi executado.`
+      : `${hunter} atirou e errou, mas não houve 3 jogadores com moedas para a votação. Ele sobreviveu.`,
+  };
+  if (victim) room.lastAction = { actionId, type: "death", targetId: victim.id, targetName: victim.name, round };
+  if (result.winner) Object.assign(room, { phase: "finished", guidedStage: null, winner: result.winner });
+  return { writes, room, winner: result.winner };
+}

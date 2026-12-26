@@ -24,6 +24,8 @@ export interface RoomInfo {
   winner?: "heroes" | "villains" | null;
   discussionMinutes?: number;
   announcement?: { round: number; text: string };
+  startRequest?: { counts: Record<string, number> };
+  stageEndsAt?: number;
   lastAction?: { actionId: string; type: "death"; targetId: string; targetName: string; round: number };
 }
 
@@ -107,8 +109,7 @@ export function setGuidedProgress(code: string, phase: GamePhase, round: number,
 export function startGame(
   code: string,
   roles: Record<string, PlayableRole>,
-  mode: GameMode,
-  master: { id: string; name: string },
+  master: { id: string },
   enabledItems: GameItem[],
   names: Record<string, string>,
   discussionMinutes: number,
@@ -123,18 +124,14 @@ export function startGame(
     members: Object.entries(roles).filter(([, role]) => isVillain(role))
       .map(([id, role]) => ({ id, role, name: names[id] ?? "Jogador" })),
   });
-  if (mode === "ai") {
-    batch.set(playerRef(code, master.id), {
-      name: master.name, joinedAt: serverTimestamp(), coins: 0,
-      status: "alive", handcuffed: false,
-    });
-  }
+  // Se o Mestre tinha entrado como jogador numa tentativa no modo IA, sai da lista.
+  batch.delete(playerRef(code, master.id));
   batch.update(roomRef(code), {
-    phase: mode === "ai" ? "night" : "day",
+    phase: "day",
     round: 1,
-    mode,
-    automaticStage: mode === "ai" ? "night_actions" : null,
-    guidedStage: mode === "guided" ? "day_dice" : null,
+    mode: "guided",
+    automaticStage: null,
+    guidedStage: "day_dice",
     enabledItems,
     discussionMinutes,
   });
@@ -345,4 +342,21 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
   });
   if (!resolution) throw new Error("A votação precisa de pelo menos 3 votos válidos. Ela foi reaberta.");
   return resolution;
+}
+
+/** Modo IA: quem criou a sala entra como jogador e o servidor sorteia as cartas. */
+export function requestAiStart(
+  code: string,
+  master: { id: string; name: string },
+  masterJoined: boolean,
+  counts: Partial<Record<PlayableRole, number>>,
+  enabledItems: GameItem[],
+  discussionMinutes: number,
+): Promise<void> {
+  const batch = writeBatch(db());
+  if (!masterJoined) batch.set(playerRef(code, master.id), {
+    name: master.name, joinedAt: serverTimestamp(), coins: 0, status: "alive", handcuffed: false,
+  });
+  batch.update(roomRef(code), { mode: "ai", enabledItems, discussionMinutes, startRequest: { counts } });
+  return batch.commit();
 }

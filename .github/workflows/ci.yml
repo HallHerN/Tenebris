@@ -26,6 +26,8 @@ jobs:
           java-version: 25
       - name: Install dependencies
         run: npm install
+      - name: Install AI master dependencies
+        run: npm install --prefix server
       - name: Build application
         run: npm run build
       - name: Test Firestore security rules

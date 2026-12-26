@@ -1,0 +1,13 @@
+{
+  "name": "tenebris-master",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx index.ts",
+    "test": "tsx --test --test-concurrency=1 test/engine.test.ts"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.4.0",
+    "tsx": "^4.20.0"
+  }
+}

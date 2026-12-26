@@ -1,0 +1,188 @@
+/** Mestre automático. Cada chamada de `step` avança no máximo um passo da partida. */
+import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { dealRoles, PLAYABLE_ROLES, type PlayableRole, type RoleCounts } from "../src/domain/deck";
+import { resolveVote, type RuntimePlayer } from "../src/domain/gameplay";
+import { isVillain, planTurn, winnerOf, type TurnData } from "../src/domain/night";
+
+export const TURN_MS = 120_000;
+export const DICE_MS = 120_000;
+export const VOTE_MS = 120_000;
+
+/** `again`: há outro passo imediato. `wakeAt`: próximo prazo a vencer. */
+export interface StepResult { again?: boolean; wakeAt?: number; }
+
+type Data = Record<string, any>;
+interface State {
+  room: Data;
+  players: (Data & { id: string })[];
+  roles: Record<string, PlayableRole>;
+  turns: (TurnData & { id: string; deadline?: number })[];
+  votes: { voterId: string; targetId: string }[];
+  inventory: Record<string, Data>;
+}
+
+const pick = <T>(list: T[], random: () => number) => list[Math.floor(random() * list.length)];
+
+export async function step(db: Firestore, code: string, now = Date.now(), random: () => number = Math.random): Promise<StepResult> {
+  const roomRef = db.collection("rooms").doc(code);
+  return db.runTransaction(async (tx) => {
+    const snapshot = await tx.get(roomRef);
+    const room = snapshot.data();
+    if (!room || room.mode !== "ai" || room.phase === "finished") return {};
+    const list = async (name: string) => (await tx.get(roomRef.collection(name))).docs;
+    const [players, roles, turns, votes, inventory] = await Promise.all(["players", "roles", "turns", "votes", "inventory"].map(list));
+    const state: State = {
+      room,
+      players: players.map((item) => ({ id: item.id, ...item.data() })),
+      roles: Object.fromEntries(roles.map((item) => [item.id, item.data().role])),
+      turns: turns.map((item) => ({ id: item.id, ...(item.data() as TurnData) })),
+      votes: votes.map((item) => ({ voterId: item.id, targetId: item.data().targetId })),
+      inventory: Object.fromEntries(inventory.map((item) => [item.id, item.data()])),
+    };
+    const sub = (group: string, id: string) => roomRef.collection(group).doc(id);
+    const update = (data: Data) => tx.update(roomRef, data);
+
+    if (room.phase === "lobby") return start(tx, state, sub, update);
+    if (room.automaticStage === "night_actions") return night(tx, state, sub, update, now, random);
+    if (room.automaticStage === "day_dice") return dice(state, update, now);
+    if (room.automaticStage === "shopping") return discussion(tx, state, sub, update, now);
+    if (room.automaticStage === "voting") return voting(tx, state, sub, update, now);
+    return {};
+  });
+}
+
+type Sub = (group: string, id: string) => FirebaseFirestore.DocumentReference;
+type Update = (data: Data) => void;
+
+function start(tx: Transaction, { room, players, turns, votes }: State, sub: Sub, update: Update): StepResult {
+  const counts: RoleCounts | undefined = room.startRequest?.counts;
+  if (!counts) return {};
+  const valid = Object.entries(counts).every(([role, total]) => (PLAYABLE_ROLES as readonly string[]).includes(role)
+    && Number.isInteger(total) && total! >= 0 && total! <= players.length);
+  const total = Object.values(counts).reduce((sum, value) => sum + (value ?? 0), 0);
+  if (!valid || total !== players.length || !counts.devil) {
+    update({ startRequest: FieldValue.delete(), announcement: { round: 0, text: "Não foi possível iniciar: confira as cartas e inclua um Diabo." } });
+    return {};
+  }
+  const roles = dealRoles(players.map((player) => player.id), counts);
+  for (const turn of turns) tx.delete(sub("turns", turn.id));
+  for (const vote of votes) tx.delete(sub("votes", vote.voterId));
+  for (const player of players) {
+    tx.set(sub("roles", player.id), { role: roles[player.id] });
+    tx.set(sub("inventory", player.id), { item: null });
+  }
+  tx.set(sub("team", "evil"), {
+    members: players.filter((player) => isVillain(roles[player.id]))
+      .map((player) => ({ id: player.id, role: roles[player.id], name: player.name })),
+  });
+  update({
+    startRequest: FieldValue.delete(), announcement: FieldValue.delete(),
+    phase: "night", round: 1, automaticStage: "night_actions", guidedStage: null, votingClosed: false,
+  });
+  return { again: true };
+}
+
+/** Um jogador por vez, em ordem sorteada; Diabo por último, junto do Adorador. */
+function night(tx: Transaction, state: State, sub: Sub, update: Update, now: number, random: () => number): StepResult {
+  const { room, players, roles, turns, inventory } = state;
+  const current = turns.filter((turn) => turn.round === room.round);
+  const pass = (id: string) => tx.set(sub("turns", id), { round: room.round, state: "done", action: "pass", targetId: null });
+
+  const sent = current.find((turn) => turn.state === "sent");
+  if (sent) {
+    try {
+      const plan = planTurn({
+        round: room.round, actorId: sent.id, actionId: `night-${room.round}-${sent.id}`, turns,
+        players: players.map((player) => ({
+          id: player.id, name: player.name, role: roles[player.id], status: player.status,
+          coins: player.coins ?? 0, handcuffed: player.handcuffed === true,
+        })),
+        skipUsed: inventory[sent.id]?.skipUsed === true,
+        reviveUsed: inventory[sent.id]?.reviveUsed === true,
+      });
+      for (const change of plan.writes) tx.update(sub(change.group, change.id), change.data);
+      const extra = plan.winner ? { automaticStage: "finished" } : {};
+      if (Object.keys(plan.room).length) update({ ...plan.room, ...extra });
+    } catch {
+      pass(sent.id); // ação inválida vale como passar a vez
+    }
+    return { again: true };
+  }
+
+  const open = current.find((turn) => turn.state === "open");
+  if (open) {
+    const deadline = open.deadline ?? 0;
+    if (now < deadline) return { wakeAt: deadline };
+    pass(open.id);
+    return { again: true };
+  }
+
+  const waiting = players.filter((player) => player.status === "alive" && !player.handcuffed
+    && player.revivedRound !== room.round && !current.some((turn) => turn.id === player.id));
+  const others = waiting.filter((player) => !isVillain(roles[player.id]));
+  const devils = waiting.filter((player) => roles[player.id] === "devil");
+  const next = others.length ? pick(others, random) : devils.length ? pick(devils, random) : undefined;
+  if (next) {
+    tx.set(sub("turns", next.id), { round: room.round, state: "open", action: null, targetId: null, deadline: now + TURN_MS });
+    if (roles[next.id] === "devil") {
+      for (const ally of waiting.filter((player) => roles[player.id] === "worshipper")) pass(ally.id);
+    }
+    return { wakeAt: now + TURN_MS };
+  }
+
+  update({ phase: "day", round: room.round + 1, automaticStage: "day_dice", stageEndsAt: now + DICE_MS });
+  return { wakeAt: now + DICE_MS };
+}
+
+function dice({ room, players }: State, update: Update, now: number): StepResult {
+  const waiting = players.some((player) => player.status === "alive" && !player.handcuffed && player.diceRound !== room.round);
+  if (waiting && now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
+  const endsAt = now + (room.discussionMinutes ?? 5) * 60_000;
+  update({ automaticStage: "shopping", discussionStartedAt: now, stageEndsAt: endsAt });
+  return { wakeAt: endsAt };
+}
+
+function discussion(tx: Transaction, { room, votes }: State, sub: Sub, update: Update, now: number): StepResult {
+  if (now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
+  for (const vote of votes) tx.delete(sub("votes", vote.voterId));
+  update({ phase: "judgment", automaticStage: "voting", votingClosed: false, stageEndsAt: now + VOTE_MS });
+  return { again: true };
+}
+
+function voting(tx: Transaction, { room, players, roles, votes }: State, sub: Sub, update: Update, now: number): StepResult {
+  const able = players.filter((player) => player.status === "alive" && !player.handcuffed);
+  const pending = able.filter((player) => (player.coins ?? 0) >= 1 && !votes.some((vote) => vote.voterId === player.id));
+  // Encerra quando todos votaram, o tempo acabou, ou nunca haveria 3 votos.
+  if (pending.length && votes.length + pending.length >= 3 && now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
+
+  const runtime: RuntimePlayer[] = players.map((player) => ({
+    id: player.id, name: player.name, role: roles[player.id], status: player.status, coins: player.coins ?? 0,
+    item: null, handcuffed: player.handcuffed === true, actedThisNight: false, usedItemThisTurn: false,
+  }));
+  const result = resolveVote(runtime, votes);
+  const out = players.find((player) => player.id === result.eliminatedPlayerId);
+  if (out) {
+    tx.update(sub("players", out.id), { status: "dead", coins: 0, handcuffed: false });
+    tx.set(sub("inventory", out.id), { item: null }, { merge: true });
+  }
+  if (!result.valid) {
+    // Votação sem efeito: devolve a moeda de quem votou.
+    for (const vote of votes) {
+      const voter = players.find((player) => player.id === vote.voterId);
+      if (voter) tx.update(sub("players", voter.id), { coins: Math.min(5, (voter.coins ?? 0) + 1) });
+    }
+  }
+  for (const vote of votes) tx.delete(sub("votes", vote.voterId));
+  const winner = winnerOf(runtime.map((player) => (player.id === out?.id ? { ...player, status: "dead" } : player)));
+  const text = out ? `${out.name} foi executado pela vila.`
+    : result.valid ? "A votação empatou: ninguém foi executado."
+    : "Não houve 3 votos: ninguém foi executado.";
+  update({
+    ...(winner
+      ? { phase: "finished", automaticStage: "finished", votingClosed: true, winner }
+      : { phase: "night", automaticStage: "night_actions", votingClosed: false }),
+    announcement: { round: room.round, text },
+    ...(out ? { lastAction: { actionId: `vote-${room.round}-${out.id}`, type: "death", targetId: out.id, targetName: out.name, round: room.round } } : {}),
+  });
+  return { again: !winner };
+}

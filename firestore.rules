@@ -5,6 +5,10 @@ service cloud.firestore {
       function room() {
         return get(/databases/$(database)/documents/rooms/$(code)).data;
       }
+      // No modo IA o criador joga junto: depois do lobby ele não tem poderes.
+      function isGuided() {
+        return room().get('mode', 'guided') != 'ai';
+      }
       function isVoting() {
         return room().votingClosed != true
           && (room().mode == 'ai'
@@ -32,7 +36,10 @@ service cloud.firestore {
 
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction', 'discussionStartedAt', 'winner', 'discussionMinutes', 'announcement'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction', 'discussionStartedAt', 'winner', 'discussionMinutes', 'announcement', 'startRequest'])
+        && (resource.data.phase == 'lobby' || (resource.data.get('mode', 'guided') != 'ai'
+          && request.resource.data.get('mode', 'guided') != 'ai'))
+        && (!('startRequest' in request.resource.data) || request.resource.data.startRequest.keys().hasOnly(['counts']))
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
         && request.resource.data.round is int
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['guided', 'ai'])
@@ -87,7 +94,7 @@ service cloud.firestore {
 
         // Mestre: descarta o item na morte e registra o uso da folga do Diabo.
         allow update: if request.auth != null
-          && room().masterId == request.auth.uid
+          && room().masterId == request.auth.uid && isGuided()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item', 'skipUsed', 'reviveUsed'])
           && (request.resource.data.item == null || request.resource.data.item == resource.data.item);
 
@@ -108,10 +115,10 @@ service cloud.firestore {
       // Chamadas da noite: só o Mestre e o jogador chamado enxergam.
       match /turns/{uid} {
         allow read: if request.auth != null
-          && (request.auth.uid == uid || room().masterId == request.auth.uid);
+          && (request.auth.uid == uid || (room().masterId == request.auth.uid && isGuided()));
 
         allow create, update: if request.auth != null
-          && room().masterId == request.auth.uid
+          && room().masterId == request.auth.uid && isGuided()
           && request.resource.data.keys().hasOnly(['round', 'state', 'action', 'targetId']);
 
         allow update: if request.auth != null
@@ -127,7 +134,7 @@ service cloud.firestore {
       // Diabo e Adorador se reconhecem.
       match /team/{doc} {
         allow read: if request.auth != null
-          && (room().masterId == request.auth.uid
+          && ((room().masterId == request.auth.uid && isGuided())
             || get(/databases/$(database)/documents/rooms/$(code)/roles/$(request.auth.uid)).data.role in ['devil', 'worshipper']);
         allow create: if request.auth != null
           && room().masterId == request.auth.uid && room().phase == 'lobby';
@@ -211,20 +218,20 @@ service cloud.firestore {
                 && getAfter(votePath(uid)).data.voterId == uid)
             ))
           ||
-          (request.auth.uid == room().masterId
+          (request.auth.uid == room().masterId && isGuided()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed'])
             && request.resource.data.status == 'dead'
             && request.resource.data.coins == 0
             && request.resource.data.handcuffed == false)
           ||
           // Julgamento automático do Caçador: 1 moeda de cada votante.
-          (request.auth.uid == room().masterId
+          (request.auth.uid == room().masterId && isGuided()
             && room().phase == 'night'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
             && resource.data.coins >= 1
             && request.resource.data.coins == resource.data.coins - 1)
           ||
-          (request.auth.uid == room().masterId
+          (request.auth.uid == room().masterId && isGuided()
             && resource.data.status == 'dead'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'revivedRound'])
             && request.resource.data.status == 'alive'
@@ -233,7 +240,8 @@ service cloud.firestore {
         );
 
         allow delete: if request.auth != null
-          && (request.auth.uid == uid || room().masterId == request.auth.uid);
+          && (request.auth.uid == uid
+            || (room().masterId == request.auth.uid && (room().phase == 'lobby' || isGuided())));
       }
 
       match /votes/{uid} {
@@ -264,7 +272,7 @@ service cloud.firestore {
           && get(targetPath(request.resource.data.targetId)).data.status == 'alive';
 
         allow update: if false;
-        allow delete: if request.auth != null && room().masterId == request.auth.uid;
+        allow delete: if request.auth != null && room().masterId == request.auth.uid && isGuided();
       }
     }
   }
