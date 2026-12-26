@@ -130,8 +130,8 @@ test("rolagem de D4 só é permitida na etapa day_dice e uma vez por rodada", as
   }));
 });
 
-test("rolagem de D4 é negada fora da etapa day_dice", async () => {
-  await seedRoom({ phase: "day", guidedStage: "shopping" });
+test("rolagem de D4 é negada depois que compras e discussão são abertas", async () => {
+  await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
   const db = testEnv.authenticatedContext("p2").firestore();
   await assertFails(updateDoc(doc(db, playerPath("p2")), {
     coins: 5,
@@ -144,4 +144,23 @@ test("jogador não pode alterar o papel secreto de outro jogador", async () => {
   await seedRoom({ phase: "lobby" });
   const db = testEnv.authenticatedContext("p2").firestore();
   await assertFails(updateDoc(doc(db, rolePath("p1")), { role: "peasant" }));
+});
+
+
+test("compras são permitidas ao mesmo tempo que a discussão, depois das rolagens", async () => {
+  await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
+  const db = testEnv.authenticatedContext("p2").firestore();
+  await assertSucceeds(updateDoc(doc(db, playerPath("p2")), {
+    coins: 0,
+    item: "harp",
+  }));
+});
+
+test("compras não são permitidas enquanto os jogadores ainda estão rolando o D4", async () => {
+  await seedRoom({ phase: "day", guidedStage: "day_dice" });
+  const db = testEnv.authenticatedContext("p2").firestore();
+  await assertFails(updateDoc(doc(db, playerPath("p2")), {
+    coins: 0,
+    item: "harp",
+  }));
 });
