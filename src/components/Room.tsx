@@ -5,6 +5,7 @@ import { dealRoles, type PlayableRole, type RoleCounts } from "../domain/deck";
 import Setup from "./Setup";
 import MyCard from "./MyCard";
 import ActionEffect from "./ActionEffect";
+import ItemRuleDetails from "./ItemRuleDetails";
 import {
   castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, returnRoomItem, rollRoomDice,
   roomErrorMessage, setGuidedProgress, setPhase, startGame, watchAllRoles, watchMyRole, watchPlayers,
@@ -174,6 +175,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           {me.item ? (
             <div className="current-item">
               <span>Seu item: <strong>{ITEM_LABELS[me.item as GameItem] ?? me.item}</strong></span>
+              <ItemRuleDetails item={me.item as GameItem} />
               <button className="secondary-button wide-button" type="button" disabled={busy || me.status !== "alive" || me.handcuffed}
                 onClick={() => run(() => returnRoomItem(code, user.uid))}>Devolver item (+3 moedas)</button>
             </div>
