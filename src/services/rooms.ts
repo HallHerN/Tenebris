@@ -300,10 +300,10 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     }
     for (const voteDoc of voteSnapshots) if (voteDoc.exists()) transaction.delete(voteRef(code, voteDoc.id));
     const update = result.heroesWin
-      ? { phase: "finished", automaticStage: "finished", guidedStage: null }
+      ? { phase: "finished", automaticStage: "finished", guidedStage: null, votingClosed: true }
       : room.mode === "ai"
-        ? { phase: "night", automaticStage: "night_actions", guidedStage: null }
-        : { phase: "night", guidedStage: null };
+        ? { phase: "night", automaticStage: "night_actions", guidedStage: null, votingClosed: false }
+        : { phase: "night", guidedStage: null, votingClosed: false };
     transaction.update(roomRef(code), update);
     return { eliminatedName, heroesWin: result.heroesWin, tied: !result.eliminatedPlayerId };
   });
