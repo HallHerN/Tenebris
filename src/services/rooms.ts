@@ -17,6 +17,7 @@ export interface RoomInfo {
   automaticStage?: AutomaticStage | null;
   guidedStage?: GuidedStage;
   enabledItems?: GameItem[];
+  votingClosed?: boolean;
 }
 
 export interface RoomPlayer {
@@ -91,7 +92,7 @@ export function setPhase(code: string, phase: GamePhase, round: number): Promise
 }
 
 export function setGuidedProgress(code: string, phase: GamePhase, round: number, guidedStage: GuidedStage): Promise<void> {
-  return updateDoc(roomRef(code), { phase, round, guidedStage });
+  return updateDoc(roomRef(code), { phase, round, guidedStage, ...(phase === "judgment" ? { votingClosed: false } : {}) });
 }
 
 export function startGame(
@@ -243,8 +244,19 @@ export function watchRoomVotes(code: string, onData: (votes: RoomVote[]) => void
 }
 
 export async function resolveRoomVote(code: string): Promise<{ eliminatedName: string | null; heroesWin: boolean; tied: boolean }> {
-  // O SDK Web não permite transaction.get(query); listamos os IDs e depois
-  // relemos cada documento individualmente dentro da transação.
+  // Fecha primeiro a votação. Cada envio de voto lê o documento da sala;
+  // operações concorrentes serão revalidadas após esse fechamento.
+  await runTransaction(db(), async (transaction) => {
+    const roomSnapshot = await transaction.get(roomRef(code));
+    if (!roomSnapshot.exists()) throw new Error("Sala não encontrada.");
+    const room = roomSnapshot.data() as RoomInfo;
+    if (room.masterId !== auth?.currentUser?.uid) throw new Error("Somente o Mestre pode concluir a votação.");
+    const votingOpen = room.mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment";
+    if (!votingOpen || room.votingClosed === true) throw new Error("A votação não está aberta ou já foi encerrada.");
+    transaction.update(roomRef(code), { votingClosed: true });
+  });
+
+  // A listagem ocorre apenas depois do fechamento confirmado.
   const [playersListed, rolesListed, votesListed] = await Promise.all([
     getDocs(collection(db(), "rooms", code, "players")),
     getDocs(collection(db(), "rooms", code, "roles")),
@@ -255,8 +267,7 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     if (!roomSnapshot.exists()) throw new Error("Sala não encontrada.");
     const room = roomSnapshot.data() as RoomInfo;
     if (room.masterId !== auth?.currentUser?.uid) throw new Error("Somente o Mestre pode concluir a votação.");
-    const votingOpen = room.mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment";
-    if (!votingOpen) throw new Error("A votação não está aberta.");
+    if (room.votingClosed !== true) throw new Error("A votação precisa estar fechada para apuração.");
 
     const [playerSnapshots, roleSnapshots, voteSnapshots] = await Promise.all([
       Promise.all(playersListed.docs.map((item) => transaction.get(item.ref))),
