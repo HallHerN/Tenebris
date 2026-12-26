@@ -19,6 +19,20 @@ service cloud.firestore {
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
         && request.resource.data.round is int;
 
+      // Cartas secretas: cada jogador lê só a própria; o admin lê todas.
+      match /roles/{uid} {
+        allow read: if request.auth != null
+          && (request.auth.uid == uid
+            || get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid);
+
+        // Só o admin sorteia, e apenas antes de a partida começar.
+        allow create, update: if request.auth != null
+          && get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid
+          && get(/databases/$(database)/documents/rooms/$(code)).data.phase == 'lobby'
+          && request.resource.data.keys().hasOnly(['role'])
+          && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'peasant'];
+      }
+
       match /players/{uid} {
         function room() {
           return get(/databases/$(database)/documents/rooms/$(code)).data;

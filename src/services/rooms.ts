@@ -1,10 +1,11 @@
 import {
   collection, deleteDoc, doc, getDoc, getFirestore, onSnapshot, orderBy, query,
-  runTransaction, serverTimestamp, setDoc, updateDoc,
+  runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
 import type { GamePhase } from "../domain/game";
+import type { PlayableRole } from "../domain/deck";
 
 export interface RoomInfo {
   masterId: string;
@@ -77,6 +78,24 @@ export function removePlayer(code: string, uid: string): Promise<void> {
 
 export function setPhase(code: string, phase: GamePhase, round: number): Promise<void> {
   return updateDoc(roomRef(code), { phase, round });
+}
+
+/** Grava as cartas e inicia a partida de uma só vez. */
+export function startGame(code: string, roles: Record<string, PlayableRole>): Promise<void> {
+  const batch = writeBatch(db());
+  for (const [uid, role] of Object.entries(roles)) batch.set(doc(db(), "rooms", code, "roles", uid), { role });
+  batch.update(roomRef(code), { phase: "day", round: 1 });
+  return batch.commit();
+}
+
+/** O jogador só consegue ler a própria carta. */
+export function watchMyRole(code: string, uid: string, onData: (role: PlayableRole | null) => void, onError: (error: unknown) => void) {
+  return onSnapshot(doc(db(), "rooms", code, "roles", uid), (snapshot) => onData(snapshot.exists() ? (snapshot.data().role as PlayableRole) : null), onError);
+}
+
+/** Todas as cartas: permitido somente ao admin. */
+export function watchAllRoles(code: string, onData: (roles: Record<string, PlayableRole>) => void, onError: (error: unknown) => void) {
+  return onSnapshot(collection(db(), "rooms", code, "roles"), (snapshot) => onData(Object.fromEntries(snapshot.docs.map((item) => [item.id, item.data().role as PlayableRole]))), onError);
 }
 
 export function watchRoom(code: string, onData: (room: RoomInfo | null) => void, onError: (error: unknown) => void) {

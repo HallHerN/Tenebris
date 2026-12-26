@@ -227,3 +227,11 @@ footer {
 .player-list { list-style: none; margin: 14px 0 0; padding: 0; font: 14px Arial, sans-serif; }
 .player-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 40px; border-bottom: 1px solid #33242a; overflow-wrap: anywhere; }
 .player-list .link-button { margin: 0; }
+
+.stepper { display: flex; align-items: center; gap: 10px; }
+.stepper button { width: 36px; height: 36px; border: 1px solid #69404a; background: transparent; color: #f0dfd9; cursor: pointer; }
+.stepper b { min-width: 20px; text-align: center; }
+.my-card { text-align: center; }
+.my-card button { width: min(100%, 240px); padding: 0; border: 0; background: none; cursor: pointer; }
+.my-card img { display: block; width: 100%; aspect-ratio: 7 / 12; object-fit: cover; border-radius: 8px; }
+.role-tag { margin-left: auto; color: #d3a9a8; }
