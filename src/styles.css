@@ -284,3 +284,73 @@ footer { position: static; margin-top: 30px; }
   color: #f0e8e4;
   font: 14px Arial, sans-serif;
 }
+
+
+/* Estado de morte da carta: selo em relevo, dessaturação e profundidade 3D. */
+.my-card-button { perspective: 1000px; }
+.card-art-wrap {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 8px;
+  transform-style: preserve-3d;
+  transition: transform 700ms cubic-bezier(.2,.8,.2,1), filter 700ms ease;
+}
+.card-art-wrap img { transition: filter 700ms ease, transform 900ms cubic-bezier(.2,.8,.2,1); }
+.my-card-button.is-dead .card-art-wrap {
+  transform: rotateX(3deg) rotateY(-5deg) scale(.985);
+  filter: saturate(.25) brightness(.62);
+  box-shadow: 0 18px 38px rgba(0,0,0,.55), 0 0 0 1px rgba(150,45,57,.55);
+}
+.my-card-button.is-dead .card-art-wrap img { transform: scale(1.035); }
+.death-stamp {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 16px;
+  color: #f0d8d3;
+  background:
+    radial-gradient(ellipse at center, rgba(20,8,13,.42), rgba(7,5,8,.82)),
+    linear-gradient(145deg, rgba(103,15,29,.22), rgba(0,0,0,.58));
+  text-shadow: 0 2px 8px #000;
+  animation: deathVeil 850ms cubic-bezier(.16,1,.3,1) both;
+  transform: translateZ(24px);
+}
+.death-sigil {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border: 2px solid rgba(191,91,99,.9);
+  border-radius: 50%;
+  color: #d98688;
+  font: 300 42px/1 Arial, sans-serif;
+  box-shadow: 0 0 24px rgba(154,30,49,.45), inset 0 0 18px rgba(154,30,49,.28);
+}
+.death-stamp strong {
+  padding: 7px 12px;
+  border-top: 1px solid rgba(220,144,143,.75);
+  border-bottom: 1px solid rgba(220,144,143,.75);
+  color: #f0d8d3;
+  font: 800 16px/1 Arial, sans-serif;
+  letter-spacing: .2em;
+}
+.death-stamp small {
+  color: #c99b9a;
+  font: 8px/1.4 Arial, sans-serif;
+  letter-spacing: .15em;
+}
+.card-status-dead { color: #d98688 !important; letter-spacing: .08em; text-transform: uppercase; }
+@keyframes deathVeil {
+  0% { opacity: 0; transform: translateZ(70px) scale(1.12); clip-path: inset(48% 0); }
+  55% { opacity: 1; clip-path: inset(0); }
+  100% { opacity: 1; transform: translateZ(24px) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-art-wrap, .card-art-wrap img { transition: none !important; }
+  .death-stamp { animation: none !important; }
+}
