@@ -18,6 +18,7 @@ export interface RoomInfo {
   guidedStage?: GuidedStage;
   enabledItems?: GameItem[];
   votingClosed?: boolean;
+  lastAction?: { actionId: string; type: "death"; targetId: string; targetName: string; round: number };
 }
 
 export interface RoomPlayer {
