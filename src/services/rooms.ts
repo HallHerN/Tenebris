@@ -1,5 +1,5 @@
 import {
-  collection, deleteDoc, doc, getDoc, getFirestore, onSnapshot, orderBy, query,
+  collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
@@ -237,6 +237,13 @@ export function watchRoomVotes(code: string, onData: (votes: RoomVote[]) => void
 }
 
 export async function resolveRoomVote(code: string): Promise<{ eliminatedName: string | null; heroesWin: boolean; tied: boolean }> {
+  // O SDK Web não permite transaction.get(query); listamos os IDs e depois
+  // relemos cada documento individualmente dentro da transação.
+  const [playersListed, rolesListed, votesListed] = await Promise.all([
+    getDocs(collection(db(), "rooms", code, "players")),
+    getDocs(collection(db(), "rooms", code, "roles")),
+    getDocs(collection(db(), "rooms", code, "votes")),
+  ]);
   return runTransaction(db(), async (transaction) => {
     const roomSnapshot = await transaction.get(roomRef(code));
     if (!roomSnapshot.exists()) throw new Error("Sala não encontrada.");
@@ -245,14 +252,13 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     const votingOpen = room.mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment";
     if (!votingOpen) throw new Error("A votação não está aberta.");
 
-    const playerQuery = query(collection(db(), "rooms", code, "players"));
-    const roleQuery = query(collection(db(), "rooms", code, "roles"));
-    const votesQuery = query(collection(db(), "rooms", code, "votes"));
     const [playerSnapshots, roleSnapshots, voteSnapshots] = await Promise.all([
-      transaction.get(playerQuery), transaction.get(roleQuery), transaction.get(votesQuery),
+      Promise.all(playersListed.docs.map((item) => transaction.get(item.ref))),
+      Promise.all(rolesListed.docs.map((item) => transaction.get(item.ref))),
+      Promise.all(votesListed.docs.map((item) => transaction.get(item.ref))),
     ]);
-    const roles = Object.fromEntries(roleSnapshots.docs.map((item) => [item.id, item.data().role as PlayableRole]));
-    const runtimePlayers = playerSnapshots.docs.map((item) => {
+    const roles = Object.fromEntries(roleSnapshots.filter((item) => item.exists()).map((item) => [item.id, item.data().role as PlayableRole]));
+    const runtimePlayers = playerSnapshots.filter((item) => item.exists()).map((item) => {
       const data = item.data();
       return {
         id: item.id, name: data.name as string, role: roles[item.id] as PlayableRole,
@@ -261,7 +267,7 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
         handcuffed: data.handcuffed === true, actedThisNight: false, usedItemThisTurn: false,
       };
     });
-    const votes = voteSnapshots.docs.map((item) => ({ voterId: item.id, targetId: item.data().targetId as string }));
+    const votes = voteSnapshots.filter((item) => item.exists()).map((item) => ({ voterId: item.id, targetId: item.data().targetId as string }));
     const result = resolveVote(runtimePlayers, votes);
     if (!result.valid) throw new Error(result.reason ?? "Votação inválida.");
     let eliminatedName: string | null = null;
@@ -270,8 +276,8 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
       eliminatedName = eliminated?.name ?? "Jogador";
       transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, item: null, handcuffed: false });
     }
-    for (const voteDoc of voteSnapshots.docs) transaction.delete(voteRef(code, voteDoc.id));
-    const update: Record<string, unknown> = result.heroesWin
+    for (const voteDoc of voteSnapshots) if (voteDoc.exists()) transaction.delete(voteRef(code, voteDoc.id));
+    const update = result.heroesWin
       ? { phase: "finished", automaticStage: "finished" }
       : room.mode === "ai"
         ? { phase: "night", automaticStage: "night_actions" }
