@@ -68,9 +68,9 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   useEffect(() => {
     if (!room || !started) return;
     const fail = (reason: unknown) => setError(roomErrorMessage(reason));
-    if (isAdmin) return watchAllRoles(code, setRoles, fail);
+    if (isAdmin && room.mode !== "ai") return watchAllRoles(code, setRoles, fail);
     return watchMyRole(code, user.uid, (role) => setRoles(role ? { [user.uid]: role } : {}), fail);
-  }, [code, started, isAdmin]);
+  }, [code, started, isAdmin, room?.mode]);
 
   useEffect(() => {
     if (!room || !started) return;
@@ -129,7 +129,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
             <span>{player.name}{player.id === user.uid && " (você)"}{player.status === "dead" ? " · Morto" : ""}{player.handcuffed ? " · Algemado" : ""}</span>
             <span className="role-tag">{player.coins ?? 0} moedas</span>
             {player.item && <span className="role-tag">{ITEM_LABELS[player.item as GameItem] ?? "Item"}</span>}
-            {isAdmin && roles[player.id] && <span className="role-tag">{ROLE_LABELS[roles[player.id]]}</span>}
+            {isAdmin && mode !== "ai" && roles[player.id] && <span className="role-tag">{ROLE_LABELS[roles[player.id]]}</span>}
             {isAdmin && room.phase === "lobby" && player.id !== room.masterId && (
               <button type="button" className="link-button" disabled={busy} onClick={() => run(() => removePlayer(code, player.id))}>Remover</button>
             )}
