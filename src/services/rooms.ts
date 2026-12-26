@@ -189,7 +189,7 @@ export async function purchaseRoomItem(code: string, uid: string, item: GameItem
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
     if (room.phase === "lobby" || room.phase === "finished") throw new Error("As compras não estão abertas.");
-    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping") throw new Error("O período de compras não está aberto.");
+    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping_discussion") throw new Error("O período de compras não está aberto.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode comprar neste momento.");
     if (player.item) throw new Error("Você já possui um item. Devolva-o antes de comprar outro.");
     if (!(room.enabledItems ?? []).includes(item)) throw new Error("Este item não está disponível nesta partida.");
@@ -205,7 +205,7 @@ export async function returnRoomItem(code: string, uid: string): Promise<void> {
     if (!roomSnapshot.exists() || !playerSnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
-    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping") throw new Error("O período de compras não está aberto.");
+    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping_discussion") throw new Error("O período de compras não está aberto.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode trocar itens neste momento.");
     if (!player.item) throw new Error("Você não possui item para devolver.");
     transaction.update(playerRef(code, uid), { coins: Math.min(5, (player.coins ?? 0) + 3), item: null });
