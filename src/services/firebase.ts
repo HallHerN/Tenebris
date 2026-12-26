@@ -28,3 +28,6 @@ const app = firebaseConfigured
   : null;
 
 export const auth = app ? getAuth(app) : null;
+
+// E-mails e telas do Firebase Authentication em português.
+if (auth) auth.languageCode = "pt-BR";

@@ -211,3 +211,14 @@ footer {
   color: #4285f4;
   font: 700 16px Arial, sans-serif;
 }
+
+.link-button {
+  display: block;
+  margin: 12px auto 0;
+  border: 0;
+  background: none;
+  color: #b99a91;
+  font: 12px Arial, sans-serif;
+  text-decoration: underline;
+  cursor: pointer;
+}

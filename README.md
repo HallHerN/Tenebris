@@ -26,4 +26,6 @@ As regras ainda não decididas devem permanecer configuráveis ou pendentes, sem
 
 As variáveis `VITE_*` são configurações do cliente e ficam visíveis no navegador. A segurança dos dados do jogo deverá ser garantida pelas regras do Firebase e por operações confiáveis no servidor; nunca confiar no cliente para distribuir papéis secretos ou validar ações decisivas.
 
-O formulário atual permite criar conta e entrar com e-mail e senha. Salas, entrada como convidado, recuperação de senha e autenticação social ainda serão implementadas em etapas posteriores. Sem as variáveis do Firebase, a interface informa que a configuração está pendente em vez de simular um login.
+Para o login com Google, habilite também o provedor **Google** e adicione o domínio do site em Authentication → Settings → Authorized domains.
+
+O acesso permite criar conta (com nome no jogo), entrar com e-mail e senha ou Google e redefinir a senha. Salas e entrada como convidado ainda serão implementadas. Sem as variáveis do Firebase, a interface informa que a configuração está pendente em vez de simular um login.

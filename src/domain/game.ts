@@ -1,5 +1,5 @@
 /**
- * Regras e entidades centrais do TENEBIS.
+ * Regras e entidades centrais do Tenebris.
  * Este arquivo não contém estado de interface nem acesso a serviços externos.
  */
 
