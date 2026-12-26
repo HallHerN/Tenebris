@@ -104,7 +104,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       )}
       <p>Admin: {room.masterName}{isAdmin && " (você)"}</p>
 
-      {currentRole && <MyCard role={currentRole} />}
+      {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} />}
 
       <ul className="player-list" aria-label="Jogadores">
         {players.map((player) => (
