@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
-import type { GamePhase } from "../domain/game";
+import type { GameMode, GamePhase } from "../domain/game";
 import type { PlayableRole } from "../domain/deck";
 
 export interface RoomInfo {
@@ -12,14 +12,18 @@ export interface RoomInfo {
   masterName: string;
   phase: GamePhase;
   round: number;
+  mode?: GameMode;
 }
 
 export interface RoomPlayer {
   id: string;
   name: string;
+  coins?: number;
+  status?: "alive" | "dead";
+  item?: string | null;
+  handcuffed?: boolean;
 }
 
-// Sem letras e números que se confundem (0/O, 1/I/L).
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 function db() {
@@ -49,11 +53,8 @@ export async function createRoom(user: User): Promise<string> {
     const created = await runTransaction(db(), async (transaction) => {
       if ((await transaction.get(roomRef(code))).exists()) return false;
       transaction.set(roomRef(code), {
-        masterId: user.uid,
-        masterName: displayNameOf(user),
-        phase: "lobby",
-        round: 0,
-        createdAt: serverTimestamp(),
+        masterId: user.uid, masterName: displayNameOf(user), phase: "lobby",
+        round: 0, createdAt: serverTimestamp(),
       });
       return true;
     });
@@ -69,7 +70,10 @@ export async function joinRoom(code: string, user: User): Promise<void> {
   if (data.masterId === user.uid) return;
   if ((await getDoc(playerRef(code, user.uid))).exists()) return;
   if (data.phase !== "lobby") throw new Error("A partida desta sala já começou.");
-  await setDoc(playerRef(code, user.uid), { name: displayNameOf(user), joinedAt: serverTimestamp() });
+  await setDoc(playerRef(code, user.uid), {
+    name: displayNameOf(user), joinedAt: serverTimestamp(),
+    coins: 0, status: "alive", item: null, handcuffed: false,
+  });
 }
 
 export function removePlayer(code: string, uid: string): Promise<void> {
@@ -80,20 +84,34 @@ export function setPhase(code: string, phase: GamePhase, round: number): Promise
   return updateDoc(roomRef(code), { phase, round });
 }
 
-/** Grava as cartas e inicia a partida de uma só vez. */
-export function startGame(code: string, roles: Record<string, PlayableRole>): Promise<void> {
+/** Grava as cartas e inicia a partida. No modo IA, o Mestre também entra como jogador. */
+export function startGame(
+  code: string,
+  roles: Record<string, PlayableRole>,
+  mode: GameMode,
+  master: { id: string; name: string },
+): Promise<void> {
   const batch = writeBatch(db());
-  for (const [uid, role] of Object.entries(roles)) batch.set(doc(db(), "rooms", code, "roles", uid), { role });
-  batch.update(roomRef(code), { phase: "day", round: 1 });
+  for (const [uid, role] of Object.entries(roles)) {
+    batch.set(doc(db(), "rooms", code, "roles", uid), { role });
+  }
+  if (mode === "ai") {
+    batch.set(playerRef(code, master.id), {
+      name: master.name, joinedAt: serverTimestamp(), coins: 0,
+      status: "alive", item: null, handcuffed: false,
+    });
+  }
+  batch.update(roomRef(code), {
+    phase: "night", round: 1, mode,
+    automaticStage: mode === "ai" ? "night_actions" : null,
+  });
   return batch.commit();
 }
 
-/** O jogador só consegue ler a própria carta. */
 export function watchMyRole(code: string, uid: string, onData: (role: PlayableRole | null) => void, onError: (error: unknown) => void) {
   return onSnapshot(doc(db(), "rooms", code, "roles", uid), (snapshot) => onData(snapshot.exists() ? (snapshot.data().role as PlayableRole) : null), onError);
 }
 
-/** Todas as cartas: permitido somente ao admin. */
 export function watchAllRoles(code: string, onData: (roles: Record<string, PlayableRole>) => void, onError: (error: unknown) => void) {
   return onSnapshot(collection(db(), "rooms", code, "roles"), (snapshot) => onData(Object.fromEntries(snapshot.docs.map((item) => [item.id, item.data().role as PlayableRole]))), onError);
 }
@@ -104,12 +122,18 @@ export function watchRoom(code: string, onData: (room: RoomInfo | null) => void,
 
 export function watchPlayers(code: string, onData: (players: RoomPlayer[]) => void, onError: (error: unknown) => void) {
   const players = query(collection(db(), "rooms", code, "players"), orderBy("joinedAt"));
-  return onSnapshot(players, (snapshot) => onData(snapshot.docs.map((item) => ({ id: item.id, name: item.data().name as string }))), onError);
+  return onSnapshot(players, (snapshot) => onData(snapshot.docs.map((item) => ({
+    id: item.id, name: item.data().name as string,
+    coins: typeof item.data().coins === "number" ? item.data().coins : 0,
+    status: item.data().status === "dead" ? "dead" : "alive",
+    item: (item.data().item as string | null) ?? null,
+    handcuffed: item.data().handcuffed === true,
+  }))), onError);
 }
 
 export function roomErrorMessage(error: unknown): string {
   const code = (error as { code?: string } | null)?.code;
-  if (code === "permission-denied") return "Sem permissão. Confira se as regras do Firestore foram publicadas.";
+  if (code === "permission-denied") return "Sem permissão. As regras atuais do Firestore ainda precisam aceitar os novos dados da partida.";
   if (code) return `Não foi possível acessar o banco de dados. (${code})`;
   return error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente.";
 }
