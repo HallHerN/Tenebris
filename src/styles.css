@@ -242,3 +242,45 @@ footer { position: static; margin-top: 30px; }
 .item-choice { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; color: #c9b8b3; font: 13px Arial, sans-serif; cursor: pointer; }
 .item-choice input { width: 18px; min-height: 18px; accent-color: #8b4654; }
 .setup-hint { color: #9f898d !important; font: 11px/1.6 Arial, sans-serif !important; }
+
+
+.game-action-section {
+  margin-top: 20px;
+  padding: 15px 12px;
+  border: 1px solid #49323a;
+  background: rgba(31, 19, 26, .58);
+}
+.game-action-section h3 {
+  margin: 0 0 8px;
+  color: #e1c7c2;
+  font: 600 13px Arial, sans-serif;
+  letter-spacing: .08em;
+}
+.shop-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.shop-item {
+  display: grid;
+  gap: 6px;
+  min-height: 62px;
+  padding: 10px;
+  border: 1px solid #69404a;
+  background: rgba(75, 32, 43, .34);
+  color: #e9deda;
+  text-align: left;
+  cursor: pointer;
+}
+.shop-item span { color: #b99a91; font: 11px Arial, sans-serif; }
+.shop-item:disabled { opacity: .45; cursor: not-allowed; }
+.current-item { display: grid; gap: 6px; color: #c9b8b3; font: 12px Arial, sans-serif; }
+.vote-count { margin: 10px 0 !important; color: #e1c7c2 !important; font-weight: 700 !important; }
+.vote-controls { display: grid; gap: 8px; }
+.vote-controls label { color: #c6b5b1; font: 11px Arial, sans-serif; }
+.vote-controls select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  border: 1px solid #49343c;
+  border-radius: 2px;
+  background: #100d12;
+  color: #f0e8e4;
+  font: 14px Arial, sans-serif;
+}
