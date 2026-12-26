@@ -28,4 +28,8 @@ As variáveis `VITE_*` são configurações do cliente e ficam visíveis no nave
 
 Para o login com Google, habilite também o provedor **Google** e adicione o domínio do site em Authentication → Settings → Authorized domains.
 
-O acesso permite criar conta (com nome no jogo), entrar com e-mail e senha ou Google e redefinir a senha. Salas e entrada como convidado ainda serão implementadas. Sem as variáveis do Firebase, a interface informa que a configuração está pendente em vez de simular um login.
+O acesso permite criar conta (com nome no jogo), entrar com e-mail e senha ou Google e redefinir a senha. Entrada como convidado ainda será implementada. Sem as variáveis do Firebase, a interface informa que a configuração está pendente em vez de simular um login.
+
+## Salas
+
+Quem cria a sala é o admin (Mestre) e controla fases e rodadas; os demais entram pelo código. Crie o banco no Firestore e publique o conteúdo de `firestore.rules` em Firestore Database → Regras.

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { loginWithEmail, loginWithGoogle, logout, registerWithEmail, resetPassword } from "./services/auth";
+import Lobby from "./components/Lobby";
 import { authErrorMessage } from "./services/authErrors";
 import { auth, firebaseConfigured } from "./services/firebase";
 
@@ -35,10 +36,9 @@ function App() {
     try {
       if (mode === "register") {
         await registerWithEmail(name, email, password);
-        setFeedback("Conta criada. Você já está conectado.");
+        setFeedback("");
       } else {
         await loginWithEmail(email, password);
-        setFeedback("Login realizado.");
       }
     } catch (error) {
       setFeedback(authErrorMessage(error));
@@ -69,7 +69,6 @@ function App() {
     setBusy(true);
     try {
       await loginWithGoogle();
-      setFeedback("Login com Google realizado.");
     } catch (error) {
       setFeedback(authErrorMessage(error));
     } finally {
@@ -111,12 +110,7 @@ function App() {
             <p role="status">Verificando sua sessão...</p>
           </div>
         ) : user ? (
-          <div className="access-panel">
-            <h2>VOCÊ ESTÁ CONECTADO</h2>
-            <p className="account-email">{user.displayName ? `${user.displayName} · ${user.email}` : user.email}</p>
-            <p>O próximo passo será criar ou entrar em uma sala.</p>
-            <button className="secondary-button wide-button" type="button" onClick={handleLogout}>Sair da conta</button>
-          </div>
+          <Lobby key={user.uid} user={user} onLogout={handleLogout} />
         ) : (
           <div className="access-panel">
             <div className="mode-switch" role="tablist" aria-label="Tipo de acesso">
