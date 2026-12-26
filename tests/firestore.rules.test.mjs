@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { doc, getDoc, runTransaction, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import {
   assertFails,
   assertSucceeds,
@@ -240,4 +240,25 @@ test("tempo de discussão precisa ficar entre 1 e 60 minutos", async () => {
   const master = testEnv.authenticatedContext("master").firestore();
   await assertFails(updateDoc(doc(master, roomPath), { discussionMinutes: 0 }));
   await assertSucceeds(updateDoc(doc(master, roomPath), { discussionMinutes: 6 }));
+});
+
+test("criar sala, entrar e iniciar a partida como o site faz", async () => {
+  const master = testEnv.authenticatedContext("master").firestore();
+  const player = testEnv.authenticatedContext("p1").firestore();
+  await assertSucceeds(setDoc(doc(master, roomPath), {
+    masterId: "master", masterName: "teste1", phase: "lobby", round: 0, createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(doc(player, playerPath("p1")), {
+    name: "teste2", joinedAt: serverTimestamp(), coins: 0, status: "alive", handcuffed: false,
+  }));
+
+  const batch = writeBatch(master);
+  batch.set(doc(master, rolePath("p1")), { role: "devil" });
+  batch.set(doc(master, inventoryPath("p1")), { item: null });
+  batch.set(doc(master, `${roomPath}/team/evil`), { members: [{ id: "p1", role: "devil", name: "teste2" }] });
+  batch.update(doc(master, roomPath), {
+    phase: "day", round: 1, mode: "guided", automaticStage: null, guidedStage: "day_dice",
+    enabledItems: ["harp", "scythe", "handcuffs", "key", "censer"], discussionMinutes: 5,
+  });
+  await assertSucceeds(batch.commit());
 });
