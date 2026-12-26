@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { ITEM_LABELS, ROLE_LABELS, type GameItem, type GameMode, type GamePhase } from "../domain/game";
 import { dealRoles, type PlayableRole, type RoleCounts } from "../domain/deck";
 import Setup from "./Setup";
 import MyCard from "./MyCard";
+import ActionEffect from "./ActionEffect";
 import {
   castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, returnRoomItem, rollRoomDice,
   roomErrorMessage, setGuidedProgress, setPhase, startGame, watchAllRoles, watchMyRole, watchPlayers,
@@ -36,6 +37,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const [roles, setRoles] = useState<Record<string, PlayableRole>>({});
   const [votes, setVotes] = useState<RoomVote[]>([]);
   const [selectedTarget, setSelectedTarget] = useState("");
+  const [activeEffect, setActiveEffect] = useState<NonNullable<RoomInfo["lastAction"]> | null>(null);
+  const lastSeenAction = useRef<string | null>(null);
 
   useEffect(() => {
     const fail = (reason: unknown) => setError(roomErrorMessage(reason));
@@ -43,6 +46,16 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     const stopPlayers = watchPlayers(code, setPlayers, fail);
     return () => { stopRoom(); stopPlayers(); };
   }, [code]);
+
+  useEffect(() => {
+    const action = room?.lastAction;
+    if (!action) return;
+    if (lastSeenAction.current === null) { lastSeenAction.current = action.actionId; return; }
+    if (lastSeenAction.current !== action.actionId) {
+      lastSeenAction.current = action.actionId;
+      setActiveEffect(action);
+    }
+  }, [room?.lastAction?.actionId]);
 
   const isAdmin = room?.masterId === user.uid;
   const mode: GameMode = room?.mode ?? "guided";
