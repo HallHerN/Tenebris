@@ -4,7 +4,6 @@ service cloud.firestore {
     match /rooms/{code} {
       allow get: if request.auth != null;
 
-      // Quem cria a sala vira o admin (Mestre).
       allow create: if request.auth != null
         && code.matches('^[A-Z2-9]{6}$')
         && request.resource.data.keys().hasOnly(['masterId', 'masterName', 'phase', 'round', 'createdAt'])
@@ -12,20 +11,21 @@ service cloud.firestore {
         && request.resource.data.phase == 'lobby'
         && request.resource.data.round == 0;
 
-      // Somente o admin muda fase e rodada.
+      // O Mestre controla a fase. Ao iniciar, também define o modo da partida.
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage'])
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
-        && request.resource.data.round is int;
+        && request.resource.data.round is int
+        && (!('mode' in request.resource.data) || request.resource.data.mode in ['guided', 'ai'])
+        && (!('automaticStage' in request.resource.data) || request.resource.data.automaticStage == null
+          || request.resource.data.automaticStage in ['night_actions', 'day_dice', 'shopping', 'discussion', 'voting', 'finished']);
 
-      // Cartas secretas: cada jogador lê só a própria; o admin lê todas.
       match /roles/{uid} {
         allow read: if request.auth != null
           && (request.auth.uid == uid
             || get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid);
 
-        // Só o admin sorteia, e apenas antes de a partida começar.
         allow create, update: if request.auth != null
           && get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid
           && get(/databases/$(database)/documents/rooms/$(code)).data.phase == 'lobby'
@@ -43,14 +43,22 @@ service cloud.firestore {
             || room().masterId == request.auth.uid
             || exists(/databases/$(database)/documents/rooms/$(code)/players/$(request.auth.uid)));
 
+        // O usuário cria seu próprio perfil; o Mestre também pode entrar como jogador
+        // somente quando a partida iniciada estiver no modo IA.
         allow create: if request.auth != null
           && request.auth.uid == uid
-          && room().masterId != uid
-          && room().phase == 'lobby'
-          && request.resource.data.keys().hasOnly(['name', 'joinedAt'])
+          && (
+            (room().masterId != uid && room().phase == 'lobby')
+            || (room().masterId == uid && getAfter(/databases/$(database)/documents/rooms/$(code)).data.mode == 'ai')
+          )
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt', 'coins', 'status', 'item', 'handcuffed'])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
-          && request.resource.data.name.size() <= 24;
+          && request.resource.data.name.size() <= 24
+          && request.resource.data.coins == 0
+          && request.resource.data.status == 'alive'
+          && request.resource.data.item == null
+          && request.resource.data.handcuffed == false;
 
         allow delete: if request.auth != null
           && (request.auth.uid == uid || room().masterId == request.auth.uid);
