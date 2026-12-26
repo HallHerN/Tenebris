@@ -12,10 +12,15 @@ const MESSAGES: Record<string, string> = {
   "auth/popup-blocked": "O navegador bloqueou a janela. Permita pop-ups e tente novamente.",
   "auth/unauthorized-domain": "Este domínio ainda não está autorizado no Firebase Authentication.",
   "auth/account-exists-with-different-credential": "Já existe uma conta com este e-mail usando outro método de acesso.",
+  "auth/configuration-not-found": "O Authentication ainda não foi ativado no projeto Firebase.",
+  "auth/invalid-api-key": "A chave de API do Firebase está incorreta.",
+  "auth/api-key-not-valid.-please-pass-a-valid-api-key.": "A chave de API do Firebase está incorreta.",
   "auth/operation-not-allowed": "Este método de acesso não está habilitado no Firebase.",
 };
 
 export function authErrorMessage(error: unknown): string {
   const code = (error as { code?: string } | null)?.code ?? "";
-  return MESSAGES[code] ?? "Não foi possível concluir. Tente novamente.";
+  if (MESSAGES[code]) return MESSAGES[code];
+  // Mostra o código para permitir identificar falhas ainda não traduzidas.
+  return `Não foi possível concluir. Tente novamente.${code ? ` (${code})` : ""}`;
 }
