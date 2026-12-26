@@ -14,12 +14,13 @@ service cloud.firestore {
       // O Mestre controla a fase. Ao iniciar, também define o modo da partida.
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'enabledItems'])
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
         && request.resource.data.round is int
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['guided', 'ai'])
         && (!('automaticStage' in request.resource.data) || request.resource.data.automaticStage == null
-          || request.resource.data.automaticStage in ['night_actions', 'day_dice', 'shopping', 'discussion', 'voting', 'finished']);
+          || request.resource.data.automaticStage in ['night_actions', 'day_dice', 'shopping', 'discussion', 'voting', 'finished'])
+        && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list);
 
       match /roles/{uid} {
         allow read: if request.auth != null
