@@ -5,7 +5,7 @@ import { dealRoles, type PlayableRole, type RoleCounts } from "../domain/deck";
 import Setup from "./Setup";
 import MyCard from "./MyCard";
 import ActionEffect from "./ActionEffect";
-import ItemRuleDetails from "./ItemRuleDetails";
+import ItemCard from "./ItemCard";
 import Countdown, { DEFAULT_MINUTES } from "./Countdown";
 import NightTurn from "./NightTurn";
 import NightMaster from "./NightMaster";
@@ -175,6 +175,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []} />}
 
+      {started && myItem && <ItemCard key={myItem} item={myItem} />}
+
       {mode === "guided" && room.phase === "day" && room.guidedStage === "shopping_discussion" && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
 
       {night && me && currentRole && me.status === "alive" && !me.handcuffed && myTurn?.state === "open" && (
@@ -241,25 +243,16 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {shoppingOpen && me && (
         <section className="game-action-section">
           <h3>Loja da partida</h3>
-          <p className="setup-hint">Compras e discussão acontecem ao mesmo tempo. Cada item custa 3 moedas; você pode comprar durante a conversa, mas carregar apenas um item.</p>
+          <p className="setup-hint">Compras e discussão acontecem ao mesmo tempo. Cada compra custa 3 moedas e sorteia um item; você só carrega um por vez.</p>
           {myItem ? (
-            <div className="current-item">
-              <span>Seu item: <strong>{ITEM_LABELS[myItem]}</strong></span>
-              <ItemRuleDetails item={myItem} />
-              <button className="secondary-button wide-button" type="button" disabled={busy || me.status !== "alive" || me.handcuffed}
-                onClick={() => run(() => returnRoomItem(code, user.uid))}>Devolver item (+3 moedas)</button>
-            </div>
+            <button className="secondary-button wide-button" type="button" disabled={busy || me.status !== "alive" || me.handcuffed}
+              onClick={() => run(() => returnRoomItem(code, user.uid))}>Devolver item (+3 moedas)</button>
+          ) : room.enabledItems?.length ? (
+            <button className="primary-button wide-button" type="button"
+              disabled={busy || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3}
+              onClick={() => run(() => purchaseRoomItem(code, user.uid))}>Comprar item sorteado (3 moedas)</button>
           ) : (
-            <div className="shop-grid">
-              {(room.enabledItems ?? []).map((item) => (
-                <button className="shop-item" type="button" key={item}
-                  disabled={busy || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3}
-                  onClick={() => run(() => purchaseRoomItem(code, user.uid, item))}>
-                  <strong>{ITEM_LABELS[item]}</strong><span>3 moedas</span>
-                </button>
-              ))}
-              {!room.enabledItems?.length && <p className="setup-hint">Nenhum item foi habilitado para esta partida.</p>}
-            </div>
+            <p className="setup-hint">Nenhum item foi habilitado para esta partida.</p>
           )}
         </section>
       )}

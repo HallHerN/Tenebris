@@ -2,6 +2,7 @@ import {
   collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Transaction,
 } from "firebase/firestore";
+import { drawItem } from "../domain/itemCards";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
 import type { GameItem, GameMode, GamePhase, AutomaticStage, GuidedStage } from "../domain/game";
@@ -214,11 +215,12 @@ async function shopContext(transaction: Transaction, code: string, uid: string) 
   return { room, player, item: inventorySnapshot.data().item as GameItem | null };
 }
 
-export async function purchaseRoomItem(code: string, uid: string, item: GameItem): Promise<void> {
+export async function purchaseRoomItem(code: string, uid: string): Promise<void> {
   await runTransaction(db(), async (transaction) => {
     const current = await shopContext(transaction, code, uid);
     if (current.item) throw new Error("Você já possui um item. Devolva-o antes de comprar outro.");
-    if (!(current.room.enabledItems ?? []).includes(item)) throw new Error("Este item não está disponível nesta partida.");
+    const item = drawItem(current.room.enabledItems ?? []);
+    if (!item) throw new Error("Nenhum item disponível nesta partida.");
     if ((current.player.coins ?? 0) < 3) throw new Error("Você precisa de 3 moedas para comprar.");
     transaction.update(playerRef(code, uid), { coins: current.player.coins - 3 });
     transaction.update(inventoryRef(code, uid), { item });
