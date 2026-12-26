@@ -13,7 +13,7 @@ export default function Setup({ playerCount, busy, onStart }: {
   const [counts, setCounts] = useState<RoleCounts>({});
   const [minutes, setMinutes] = useState(DEFAULT_MINUTES);
   const [mode, setMode] = useState<GameMode>("guided");
-  const [enabledItems, setEnabledItems] = useState<GameItem[]>([]);
+  const [enabledItems, setEnabledItems] = useState<GameItem[]>(() => GAME_ITEMS.filter((item) => item !== "handcuff_release"));
   const effectivePlayerCount = playerCount + (mode === "ai" ? 1 : 0);
   const total = PLAYABLE_ROLES.reduce((sum, role) => sum + (counts[role] ?? 0), 0);
   const check = useMemo(() => validateGameSetup({

@@ -30,6 +30,18 @@ const roleOf = async (id: string) => (await get(`/roles/${id}`)).role;
 
 test("uma partida completa: noite, dados, discussão, votação e vitória", async () => {
   await advance();
+  // 1ª rodada: dados, compras sem discussão e só então a noite.
+  assert.equal((await get("")).automaticStage, "day_dice");
+  assert.equal((await get("")).round, 1);
+  for (const id of ids) await room.collection("players").doc(id).update({ diceRound: 1, coins: 3 });
+  await advance();
+  assert.equal((await get("")).automaticStage, "shopping");
+  assert.equal((await get("")).discussionStartedAt, undefined);
+  await room.update({ enabledItems: ["scythe"] });
+  await advance();
+  assert.equal((await get("")).automaticStage, "shopping");
+  now += 120_001;
+  await advance();
   assert.equal((await get("")).automaticStage, "night_actions");
   const roles = await Promise.all(ids.map(roleOf));
   const devil = ids[roles.indexOf("devil")];
@@ -78,7 +90,7 @@ test("sem Diabo a partida não começa", async () => {
 
 test("votação sem 3 votos devolve a moeda e volta para a noite", async () => {
   await advance();
-  await room.update({ phase: "judgment", automaticStage: "voting", stageEndsAt: now + 120_000 });
+  await room.update({ round: 2, phase: "judgment", automaticStage: "voting", stageEndsAt: now + 120_000 });
   await room.collection("players").doc("p1").update({ coins: 1 });
   await room.collection("votes").doc("p1").set({ voterId: "p1", targetId: "p2" });
   now += 120_001;

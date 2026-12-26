@@ -8,6 +8,7 @@ import ActionEffect from "./ActionEffect";
 import ItemCard from "./ItemCard";
 import Countdown, { DEFAULT_MINUTES } from "./Countdown";
 import NightTurn from "./NightTurn";
+import WinnerBanner from "./WinnerBanner";
 import { useKeepMasterAwake } from "../services/aiMaster";
 import NightMaster from "./NightMaster";
 import { isVillain } from "../domain/night";
@@ -27,7 +28,9 @@ const PHASE_LABELS: Record<GamePhase, string> = {
 };
 type GuidedNext = { phase: GamePhase; guidedStage: RoomInfo["guidedStage"]; label: string; newRound?: boolean };
 function getGuidedNext(room: RoomInfo): GuidedNext | undefined {
-  if (room.phase === "day" && room.guidedStage === "day_dice") return { phase: "day", guidedStage: "shopping_discussion", label: "Abrir compras e discussão" };
+  if (room.phase === "day" && room.guidedStage === "day_dice") return { phase: "day", guidedStage: "shopping_discussion", label: room.round === 1 ? "Abrir compras" : "Abrir compras e discussão" };
+  // Na 1ª rodada não há discussão nem votação: depois das compras vem a noite.
+  if (room.phase === "day" && room.guidedStage === "shopping_discussion" && room.round === 1) return { phase: "night", guidedStage: null, label: "Anoitecer" };
   if (room.phase === "day" && room.guidedStage === "shopping_discussion") return { phase: "judgment", guidedStage: null, label: "Encerrar discussão e abrir votação" };
   if (room.phase === "judgment") return { phase: "night", guidedStage: null, label: "Anoitecer" };
   if (room.phase === "night") return { phase: "day", guidedStage: "day_dice", label: "Amanhecer (nova rodada)", newRound: true };
@@ -172,7 +175,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       )}
       <p>Admin: {room.masterName}{isAdmin && " (você)"}</p>
 
-      {room.winner && <p className="winner-banner">{room.winner === "heroes" ? "Vitória dos heróis!" : "Vitória dos vilões!"}</p>}
+      {room.winner && <WinnerBanner winner={room.winner} />}
 
       {room.announcement?.round === room.round && <p className="feedback" role="status">{room.announcement.text}</p>}
 
@@ -183,11 +186,15 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
         <Countdown startedAt={room.stageEndsAt - 120_000} minutes={2} label={room.automaticStage === "voting" ? "Tempo de votação" : "Tempo para rolar o dado"} />
       )}
 
+      {mode === "ai" && room.round === 1 && room.automaticStage === "shopping" && room.stageEndsAt && <Countdown startedAt={room.stageEndsAt - 120_000} minutes={2} label="Tempo de compras" />}
+
+      <div className={started && myItem && currentRole ? "my-cards" : undefined}>
       {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []} />}
 
       {started && myItem && <ItemCard key={myItem} item={myItem} />}
+      </div>
 
-      {(mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion") && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
+      {(mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion") && room.round > 1 && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
 
       {night && me && currentRole && me.status === "alive" && !me.handcuffed && myTurn?.state === "open" && (
         <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true} reviveUsed={inventory[user.uid]?.reviveUsed === true}
@@ -253,7 +260,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {shoppingOpen && me && (
         <section className="game-action-section">
           <h3>Loja da partida</h3>
-          <p className="setup-hint">Compras e discussão acontecem ao mesmo tempo. Cada compra custa 3 moedas e sorteia um item; você só carrega um por vez.</p>
+          <p className="setup-hint">{room.round === 1 ? "1ª rodada: só compras, sem discussão." : "Compras e discussão acontecem ao mesmo tempo."} Cada compra custa 3 moedas e sorteia um item; você só carrega um por vez.</p>
           {myItem ? (
             <button className="secondary-button wide-button" type="button" disabled={busy || me.status !== "alive" || me.handcuffed}
               onClick={() => run(() => returnRoomItem(code, user.uid))}>Devolver item (+3 moedas)</button>

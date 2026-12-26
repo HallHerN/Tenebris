@@ -7,6 +7,7 @@ import { isVillain, planTurn, winnerOf, type TurnData } from "../src/domain/nigh
 export const TURN_MS = 120_000;
 export const DICE_MS = 120_000;
 export const VOTE_MS = 120_000;
+export const SHOP_MS = 120_000;
 
 /** `again`: há outro passo imediato. `wakeAt`: próximo prazo a vencer. */
 export interface StepResult { again?: boolean; wakeAt?: number; }
@@ -42,7 +43,7 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
     const sub = (group: string, id: string) => roomRef.collection(group).doc(id);
     const update = (data: Data) => tx.update(roomRef, data);
 
-    if (room.phase === "lobby") return start(tx, state, sub, update);
+    if (room.phase === "lobby") return start(tx, state, sub, update, now);
     if (room.automaticStage === "night_actions") return night(tx, state, sub, update, now, random);
     if (room.automaticStage === "day_dice") return dice(state, update, now);
     if (room.automaticStage === "shopping") return discussion(tx, state, sub, update, now);
@@ -54,7 +55,7 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
 type Sub = (group: string, id: string) => FirebaseFirestore.DocumentReference;
 type Update = (data: Data) => void;
 
-function start(tx: Transaction, { room, players, turns, votes }: State, sub: Sub, update: Update): StepResult {
+function start(tx: Transaction, { room, players, turns, votes }: State, sub: Sub, update: Update, now: number): StepResult {
   const counts: RoleCounts | undefined = room.startRequest?.counts;
   if (!counts) return {};
   const valid = Object.entries(counts).every(([role, total]) => (PLAYABLE_ROLES as readonly string[]).includes(role)
@@ -77,7 +78,7 @@ function start(tx: Transaction, { room, players, turns, votes }: State, sub: Sub
   });
   update({
     startRequest: FieldValue.delete(), announcement: FieldValue.delete(),
-    phase: "night", round: 1, automaticStage: "night_actions", guidedStage: null, votingClosed: false,
+    phase: "day", round: 1, automaticStage: "day_dice", guidedStage: null, votingClosed: false, stageEndsAt: now + DICE_MS,
   });
   return { again: true };
 }
@@ -137,12 +138,21 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
 function dice({ room, players }: State, update: Update, now: number): StepResult {
   const waiting = players.some((player) => player.status === "alive" && !player.handcuffed && player.diceRound !== room.round);
   if (waiting && now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
-  const endsAt = now + (room.discussionMinutes ?? 5) * 60_000;
-  update({ automaticStage: "shopping", discussionStartedAt: now, stageEndsAt: endsAt });
+  // Na 1ª rodada só há compras; a discussão começa no 2º dia.
+  const first = room.round === 1;
+  const endsAt = now + (first ? SHOP_MS : (room.discussionMinutes ?? 5) * 60_000);
+  update({ automaticStage: "shopping", stageEndsAt: endsAt, ...(first ? {} : { discussionStartedAt: now }) });
   return { wakeAt: endsAt };
 }
 
-function discussion(tx: Transaction, { room, votes }: State, sub: Sub, update: Update, now: number): StepResult {
+function discussion(tx: Transaction, { room, players, inventory, votes }: State, sub: Sub, update: Update, now: number): StepResult {
+  if (room.round === 1) {
+    const canBuy = room.enabledItems?.length && players.some((player) => player.status === "alive" && !player.handcuffed
+      && (player.coins ?? 0) >= 3 && !inventory[player.id]?.item);
+    if (canBuy && now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
+    update({ phase: "night", automaticStage: "night_actions" });
+    return { again: true };
+  }
   if (now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
   for (const vote of votes) tx.delete(sub("votes", vote.voterId));
   update({ phase: "judgment", automaticStage: "voting", votingClosed: false, stageEndsAt: now + VOTE_MS });
