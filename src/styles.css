@@ -447,3 +447,65 @@ footer { position: static; margin-top: 30px; }
 .access-panel select { width: 100%; min-height: 44px; }
 
 .stepper-center { justify-content: center; }
+
+
+/* ===== Temas por fase: dia (dia e julgamento) e noite ===== */
+html { transition: background-color 700ms ease; }
+
+/* DIA: céu claro, sol e pergaminho */
+:root[data-theme="day"] { color: #3a2a1c; background: #f6e7c1; }
+:root[data-theme="day"] body {
+  background:
+    radial-gradient(circle at 82% 6%, rgba(255, 196, 61, .85), rgba(255, 214, 120, .35) 12%, transparent 30%),
+    linear-gradient(180deg, #a9d6f0 0%, #f6e7c1 48%, #e9c98a 100%) fixed;
+}
+:root[data-theme="day"] h1 { color: #5a3413; text-shadow: 0 0 30px rgba(255, 190, 60, .55); }
+:root[data-theme="day"] .eyebrow, :root[data-theme="day"] .intro { color: #6b4a2a; }
+:root[data-theme="day"] .ornament { color: #b96a14; }
+:root[data-theme="day"] footer { color: #6b4a2a; }
+:root[data-theme="day"] .access-panel { border-color: #d0a45c; background: rgba(255, 249, 232, .9); box-shadow: 0 14px 40px rgba(120, 80, 20, .18); }
+:root[data-theme="day"] .access-panel :is(h2, h3, p, label, .room-code, .vote-count, .current-item, .item-choice, .winner-banner, .evil-team),
+:root[data-theme="day"] .access-panel :is(.setup-hint, .feedback, .account-email) { color: #4a3018 !important; }
+:root[data-theme="day"] .player-list li { border-color: #e0c48c; }
+:root[data-theme="day"] .role-tag { color: #8a4b0f; }
+:root[data-theme="day"] .countdown span { color: #6d3a05; }
+:root[data-theme="day"] .countdown small { color: #7a5630; }
+:root[data-theme="day"] .link-button { color: #7a4a14; }
+:root[data-theme="day"] .game-action-section { border-color: #d0a45c; background: rgba(250, 226, 170, .5); }
+:root[data-theme="day"] .primary-button { background: #a9561b; border-color: #8a4310; color: #fff8ea; }
+:root[data-theme="day"] .secondary-button { background: #fff6df; border-color: #c79a55 !important; color: #5a3413; }
+:root[data-theme="day"] :is(.shop-item, .call-button, .stepper button, .mode-switch button) { border-color: #c79a55; background: #fff6df; color: #4a3018; }
+:root[data-theme="day"] .shop-item span { color: #8a5a22; }
+:root[data-theme="day"] :is(.access-panel input, .access-panel select, .vote-controls select) { border-color: #c79a55; background: #fffdf6; color: #3a2a1c; }
+
+/* NOITE: azul profundo, lua e estrelas */
+:root[data-theme="night"] { color: #dbe2f5; background: #050814; }
+:root[data-theme="night"] body {
+  background:
+    radial-gradient(circle at 80% 7%, #e8edfb 0, #cfd8f3 2.2%, rgba(150, 170, 230, .22) 5%, transparent 18%),
+    radial-gradient(1px 1px at 12% 18%, #fff, transparent 100%),
+    radial-gradient(1px 1px at 28% 7%, #cdd8ff, transparent 100%),
+    radial-gradient(1px 1px at 55% 14%, #fff, transparent 100%),
+    radial-gradient(1px 1px at 8% 55%, #cdd8ff, transparent 100%),
+    radial-gradient(1px 1px at 91% 38%, #fff, transparent 100%),
+    linear-gradient(180deg, #0c1433 0%, #070b1d 45%, #030409 100%) fixed;
+}
+:root[data-theme="night"] h1 { color: #dbe2f5; text-shadow: 0 0 34px rgba(110, 138, 230, .45); }
+:root[data-theme="night"] .eyebrow, :root[data-theme="night"] .intro, :root[data-theme="night"] footer { color: #8b9ac4; }
+:root[data-theme="night"] .ornament { color: #7f93d6; }
+:root[data-theme="night"] .access-panel { border-color: #27335f; background: rgba(8, 12, 30, .88); box-shadow: 0 14px 40px rgba(0, 0, 0, .55); }
+:root[data-theme="night"] .access-panel :is(h2, h3, p, label, .room-code, .vote-count, .current-item, .item-choice, .winner-banner, .evil-team),
+:root[data-theme="night"] .access-panel :is(.setup-hint, .feedback, .account-email) { color: #c3cdec !important; }
+:root[data-theme="night"] .player-list li { border-color: #1d2749; }
+:root[data-theme="night"] .role-tag { color: #9fb1ee; }
+:root[data-theme="night"] .link-button { color: #9fb1ee; }
+:root[data-theme="night"] .game-action-section { border-color: #2b3968; background: rgba(17, 25, 56, .65); }
+:root[data-theme="night"] .primary-button { background: #243470; border-color: #46599f; color: #eef1fc; }
+:root[data-theme="night"] .secondary-button { background: rgba(120, 140, 220, .06); border-color: #2f3d70 !important; color: #c3cdec; }
+:root[data-theme="night"] :is(.shop-item, .call-button, .stepper button, .mode-switch button) { border-color: #3a4a85; background: rgba(36, 52, 112, .35); color: #dbe2f5; }
+:root[data-theme="night"] .shop-item span { color: #9fb1ee; }
+:root[data-theme="night"] :is(.access-panel input, .access-panel select, .vote-controls select) { border-color: #2f3d70; background: #070b1c; color: #e5e9f8; }
+
+/* O aviso de morte continua escuro nos dois temas. */
+:root[data-theme] .access-panel .action-effect-card h2 { color: #f0d8d3 !important; }
+:root[data-theme] .access-panel .action-effect-card p { color: #c6a5a2 !important; }

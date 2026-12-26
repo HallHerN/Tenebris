@@ -105,6 +105,20 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     return watchEvilTeam(code, setTeam, (reason) => setError(roomErrorMessage(reason)));
   }, [code, villain]);
 
+  // Tema do site conforme a fase: dia (inclui o julgamento) ou noite.
+  const theme = room?.phase === "night" ? "night" : room?.phase === "day" || room?.phase === "judgment" ? "day" : null;
+  useEffect(() => {
+    if (!theme) return;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const previous = meta?.getAttribute("content");
+    document.documentElement.dataset.theme = theme;
+    meta?.setAttribute("content", theme === "day" ? "#a9d6f0" : "#0c1433");
+    return () => {
+      delete document.documentElement.dataset.theme;
+      if (previous) meta?.setAttribute("content", previous);
+    };
+  }, [theme]);
+
   const completeActiveEffect = useCallback(() => setActiveEffect(null), []);
 
   async function run(action: () => Promise<void>) {
