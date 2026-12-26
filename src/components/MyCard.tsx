@@ -1,16 +1,28 @@
 import { useState } from "react";
 import { CARD_BACK, cardImage, type PlayableRole } from "../domain/deck";
 import { ROLE_LABELS } from "../domain/game";
+import { getCharacterAbility } from "../domain/characterAbilities";
 
 export default function MyCard({ role }: { role: PlayableRole }) {
   // Começa virada para ninguém ao lado ver sem querer.
   const [visible, setVisible] = useState(false);
+  const ability = getCharacterAbility(role);
   return (
     <div className="my-card">
       <button type="button" onClick={() => setVisible((value) => !value)} aria-label={visible ? "Esconder minha carta" : "Ver minha carta"}>
         <img src={visible ? cardImage(role) : CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
       </button>
       <p>{visible ? ROLE_LABELS[role] : "Toque na carta para ver"}</p>
+      {visible && (
+        <section className="character-ability" aria-live="polite">
+          <h3>Habilidade</h3>
+          <p>{ability.summary}</p>
+          {ability.status === "defined" && <p className="setup-hint">Regra descrita no livro. A execução automática no jogo ainda está em desenvolvimento.</p>}
+          {ability.status === "no_special_ability" && <p className="setup-hint">Este personagem não possui habilidade especial descrita.</p>}
+          {ability.status === "in_development" && <p className="setup-hint">Personagem em desenvolvimento.</p>}
+          {ability.pending && <p className="setup-hint">Pendente: {ability.pending}</p>}
+        </section>
+      )}
     </div>
   );
 }
