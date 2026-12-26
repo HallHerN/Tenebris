@@ -43,11 +43,12 @@ export const MIN_VOTES = 3;
 export const HANDCUFF_RELEASE_PRICE = 5;
 
 export function rollD4(random: () => number = Math.random): number {
-  return Math.floor(random() * 4) + 1;
+  return Math.floor(Math.min(0.999999999, Math.max(0, random())) * 4) + 1;
 }
 
 export function awardRollCoins(coins: number, roll: number): number {
   if (!Number.isInteger(roll) || roll < 1 || roll > 4) throw new Error("A rolagem precisa ser de 1 a 4.");
+  if (!Number.isFinite(coins)) throw new Error("Saldo de moedas inválido.");
   return Math.min(MAX_COINS, Math.max(0, coins) + roll);
 }
 
@@ -56,16 +57,16 @@ export function buyItem(player: RuntimePlayer, item: GameItem, availableItems: G
   if (player.handcuffed) throw new Error("Você está algemado e não pode comprar.");
   if (!availableItems.includes(item)) throw new Error("Este item não está disponível nesta partida.");
   if (player.coins < ITEM_PRICE) throw new Error("Você precisa de 3 moedas para comprar.");
-  if (player.item) throw new Error("Você já possui um item. Troque o atual antes de comprar outro.");
+  if (player.item) throw new Error("Você já possui um item. Devolva o atual antes de comprar outro.");
   return { ...player, coins: player.coins - ITEM_PRICE, item };
 }
 
-export function exchangeItem(player: RuntimePlayer, item: GameItem, availableItems: GameItem[]): RuntimePlayer {
-  if (!player.item) return buyItem(player, item, availableItems);
-  if (!availableItems.includes(item)) throw new Error("Este item não está disponível nesta partida.");
-  if (player.item === item) throw new Error("Você já possui este item.");
-  // Regra definida: trocar o item devolve o anterior ao baralho e concede 3 moedas.
-  return { ...player, item, coins: Math.min(MAX_COINS, player.coins + ITEM_PRICE) };
+/** Devolve o item atual ao baralho e concede 3 moedas; a nova compra é uma ação separada. */
+export function exchangeItem(player: RuntimePlayer): RuntimePlayer {
+  if (player.status !== "alive") throw new Error("Personagens mortos não podem trocar itens.");
+  if (player.handcuffed) throw new Error("Você está algemado e não pode trocar itens.");
+  if (!player.item) throw new Error("Você não possui um item para devolver.");
+  return { ...player, item: null, coins: Math.min(MAX_COINS, player.coins + ITEM_PRICE), usedItemThisTurn: player.usedItemThisTurn };
 }
 
 export function releaseHandcuffs(player: RuntimePlayer, payerCoins: number): { player: RuntimePlayer; payerCoins: number } {
@@ -89,7 +90,14 @@ export function markItemUsed(player: RuntimePlayer): RuntimePlayer {
 
 export function resolveVote(players: RuntimePlayer[], votes: Vote[]): VoteResult {
   const alive = new Set(players.filter((player) => player.status === "alive" && !player.handcuffed).map((player) => player.id));
-  const validVotes = votes.filter((vote) => alive.has(vote.voterId) && alive.has(vote.targetId) && vote.voterId !== vote.targetId);
+  // Um jogador só pode contar uma vez, mesmo que uma chamada malformada traga votos repetidos.
+  const byVoter = new Map<string, Vote>();
+  for (const vote of votes) {
+    if (alive.has(vote.voterId) && alive.has(vote.targetId) && vote.voterId !== vote.targetId && !byVoter.has(vote.voterId)) {
+      byVoter.set(vote.voterId, vote);
+    }
+  }
+  const validVotes = [...byVoter.values()];
   const uniqueVoters = new Set(validVotes.map((vote) => vote.voterId));
   const counts: Record<string, number> = {};
   for (const vote of validVotes) counts[vote.targetId] = (counts[vote.targetId] ?? 0) + 1;
@@ -127,7 +135,7 @@ export function chargeValidVotes(players: RuntimePlayer[], votes: Vote[]): Runti
     : player);
 }
 
-/** Ordem automática: ações noturnas individuais → dados → compras → discussão → votação → nova noite. */
+/** Ações noturnas individuais → dados → compras → discussão → votação → nova noite. */
 export function nextAutomaticStage(stage: AutomaticStage): AutomaticStage {
   const next: Record<AutomaticStage, AutomaticStage> = {
     night_actions: "day_dice",
@@ -149,10 +157,7 @@ export function nextNightActor(players: RuntimePlayer[], actions: NightAction[])
   return getNightTurnOrder(players).find((id) => !completed.has(id)) ?? null;
 }
 
-/**
- * Catálogo intencionalmente extensível. Os efeitos individuais só devem ser
- * adicionados quando a regra oficial de cada personagem estiver definida.
- */
+/** Efeitos individuais só serão adicionados quando a regra oficial de cada personagem estiver definida. */
 export const CHARACTER_ABILITY_SUPPORT: Partial<Record<CharacterRole, "target" | "self" | "special">> = {
   devil: "target",
   worshipper: "special",
