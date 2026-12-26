@@ -6,6 +6,7 @@ import type { User } from "firebase/auth";
 import { auth } from "./firebase";
 import type { GameItem, GameMode, GamePhase, AutomaticStage } from "../domain/game";
 import type { PlayableRole } from "../domain/deck";
+import { resolveVote } from "../domain/gameplay";
 
 export interface RoomInfo {
   masterId: string;
@@ -234,7 +235,6 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
       };
     });
     const votes = voteSnapshots.docs.map((item) => ({ voterId: item.id, targetId: item.data().targetId as string }));
-    const { resolveVote } = await import("../domain/gameplay");
     const result = resolveVote(runtimePlayers, votes);
     if (!result.valid) throw new Error(result.reason ?? "Votação inválida.");
     let eliminatedName: string | null = null;
@@ -243,6 +243,7 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
       eliminatedName = eliminated?.name ?? "Jogador";
       transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, item: null, handcuffed: false });
     }
+    for (const voteDoc of voteSnapshots.docs) transaction.delete(voteRef(code, voteDoc.id));
     const update: Record<string, unknown> = result.heroesWin
       ? { phase: "finished", automaticStage: "finished" }
       : room.mode === "ai"
