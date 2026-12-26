@@ -25,6 +25,8 @@ export interface RoomPlayer {
   status?: "alive" | "dead";
   item?: string | null;
   handcuffed?: boolean;
+  diceRoll?: number | null;
+  diceRound?: number | null;
 }
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -134,6 +136,8 @@ export function watchPlayers(code: string, onData: (players: RoomPlayer[]) => vo
     status: item.data().status === "dead" ? "dead" : "alive",
     item: (item.data().item as string | null) ?? null,
     handcuffed: item.data().handcuffed === true,
+    diceRoll: typeof item.data().diceRoll === "number" ? item.data().diceRoll : null,
+    diceRound: typeof item.data().diceRound === "number" ? item.data().diceRound : null,
   }))), onError);
 }
 
@@ -144,6 +148,29 @@ export function roomErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Não foi possível concluir. Tente novamente.";
 }
 
+
+// A rolagem e o crédito são atômicos e limitados a uma vez por rodada.
+// A aleatoriedade é gerada no cliente nesta versão; migrar para backend confiável antes de partidas competitivas.
+export async function rollRoomDice(code: string, uid: string): Promise<number> {
+  const value = crypto.getRandomValues(new Uint32Array(1))[0] % 4 + 1;
+  await runTransaction(db(), async (transaction) => {
+    const roomSnapshot = await transaction.get(roomRef(code));
+    const playerSnapshot = await transaction.get(playerRef(code, uid));
+    if (!roomSnapshot.exists() || !playerSnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
+    const room = roomSnapshot.data() as RoomInfo;
+    const player = playerSnapshot.data();
+    const diceOpen = room.mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day";
+    if (!diceOpen) throw new Error("A etapa de rolagem não está aberta.");
+    if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode rolar o dado.");
+    if (player.diceRound === room.round) throw new Error("Você já rolou o dado nesta rodada.");
+    transaction.update(playerRef(code, uid), {
+      coins: Math.min(5, Math.max(0, Number(player.coins ?? 0)) + value),
+      diceRoll: value,
+      diceRound: room.round,
+    });
+  });
+  return value;
+}
 
 // Compras e votação são transações atômicas: o saldo e o registro da ação
 // são gravados juntos, e as regras do Firestore validam o custo.
