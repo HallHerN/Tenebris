@@ -13,10 +13,10 @@ export default function MyCard({ role, isDead = false }: { role: PlayableRole; i
         <span className="card-art-wrap">
           <img src={visible ? cardImage(role) : CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
           {isDead && (
-            <span className="death-stamp" aria-label="Personagem eliminado">
+            <span className="death-stamp" aria-label="Personagem morto">
               <span className="death-sigil" aria-hidden="true">✕</span>
-              <strong>ELIMINADO</strong>
-              <small>ESTA ALMA FOI SILENCIADA</small>
+              <strong>MORTO</strong>
+              <small>A VIDA DESTA CARTA SE APAGOU</small>
             </span>
           )}
         </span>
