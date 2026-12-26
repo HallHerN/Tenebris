@@ -6,6 +6,14 @@ import Setup from "./Setup";
 import MyCard from "./MyCard";
 import ActionEffect from "./ActionEffect";
 import ItemRuleDetails from "./ItemRuleDetails";
+import Countdown from "./Countdown";
+import NightTurn from "./NightTurn";
+import NightMaster from "./NightMaster";
+import { isVillain } from "../domain/night";
+import {
+  applyTurn, callPlayers, skipTurn, submitTurn, watchEvilTeam, watchInventory, watchTurns,
+  type Inventory, type TeamMember, type Turn,
+} from "../services/night";
 import {
   castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, returnRoomItem, rollRoomDice,
   roomErrorMessage, setGuidedProgress, setPhase, startGame, watchAllRoles, watchMyRole, watchPlayers,
@@ -40,6 +48,9 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const [selectedTarget, setSelectedTarget] = useState("");
   const [activeEffect, setActiveEffect] = useState<NonNullable<RoomInfo["lastAction"]> | null>(null);
   const lastSeenAction = useRef<string | null>(null);
+  const [inventory, setInventory] = useState<Record<string, Inventory>>({});
+  const [turns, setTurns] = useState<Record<string, Turn>>({});
+  const [team, setTeam] = useState<TeamMember[]>([]);
 
   useEffect(() => {
     const fail = (reason: unknown) => setError(roomErrorMessage(reason));
@@ -78,6 +89,22 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     return watchRoomVotes(code, setVotes, fail);
   }, [code, started]);
 
+  // Itens e chamadas: cada jogador lê só o próprio; o Mestre guia lê todos.
+  useEffect(() => {
+    if (!room || !started) return;
+    const fail = (reason: unknown) => setError(roomErrorMessage(reason));
+    const own = isAdmin && room.mode !== "ai" ? null : user.uid;
+    const stopInventory = watchInventory(code, own, setInventory, fail);
+    const stopTurns = watchTurns(code, own, setTurns, fail);
+    return () => { stopInventory(); stopTurns(); };
+  }, [code, started, isAdmin, room?.mode]);
+
+  const villain = !isAdmin && isVillain(roles[user.uid]);
+  useEffect(() => {
+    if (!villain) return;
+    return watchEvilTeam(code, setTeam, (reason) => setError(roomErrorMessage(reason)));
+  }, [code, villain]);
+
   const completeActiveEffect = useCallback(() => setActiveEffect(null), []);
 
   async function run(action: () => Promise<void>) {
@@ -97,7 +124,14 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const next = mode === "guided" ? getGuidedNext(room) : undefined;
   const currentRole = roles[user.uid];
   const me = players.find((player) => player.id === user.uid);
-  const shoppingOpen = started && (mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion");
+  const revivedNow = Boolean(me && room.phase === "night" && me.status === "alive" && me.revivedRound === room.round);
+  const shoppingOpen = started && (revivedNow || (mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion"));
+  const myItem = inventory[user.uid]?.item ?? null;
+  const myTurn = turns[user.uid]?.round === room.round ? turns[user.uid] : undefined;
+  const night = started && mode === "guided" && room.phase === "night";
+  const devilPending = players.some((player) => roles[player.id] === "devil" && player.status === "alive" && !player.handcuffed
+    && !(turns[player.id]?.round === room.round && turns[player.id]?.state === "done"));
+  const discussionStart = typeof room.discussionStartedAt === "number" ? room.discussionStartedAt : room.discussionStartedAt?.toMillis?.();
   const diceEligiblePlayers = players.filter((player) => player.status === "alive" && !player.handcuffed);
   const diceRolledCount = diceEligiblePlayers.filter((player) => player.diceRound === room.round).length;
   const allDiceRolled = diceEligiblePlayers.length > 0 && diceRolledCount === diceEligiblePlayers.length;
@@ -121,14 +155,32 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       )}
       <p>Admin: {room.masterName}{isAdmin && " (você)"}</p>
 
-      {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} />}
+      {room.winner && <p className="winner-banner">{room.winner === "heroes" ? "Vitória dos heróis!" : "Vitória dos vilões!"}</p>}
+
+      {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []} />}
+
+      {mode === "guided" && room.phase === "day" && room.guidedStage === "shopping_discussion" && discussionStart && <Countdown startedAt={discussionStart} />}
+
+      {night && me && currentRole && me.status === "alive" && !me.handcuffed && myTurn?.state === "open" && (
+        <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true}
+          onSubmit={(action, targetId) => run(() => submitTurn(code, user.uid, action, targetId))} />
+      )}
+      {night && myTurn && myTurn.state !== "open" && currentRole === "worshipper" && <p className="setup-hint">Você acordou com o Diabo.</p>}
+      {night && myTurn?.state === "sent" && <p className="setup-hint">Escolha enviada. Aguarde o Mestre.</p>}
+
+      {night && isAdmin && (
+        <NightMaster players={players} roles={roles} turns={turns} round={room.round} busy={busy}
+          onCall={(acting, companions) => run(() => callPlayers(code, room.round, acting, companions))}
+          onSkip={(uid) => run(() => skipTurn(code, uid, room.round))}
+          onApply={(uid) => run(async () => { await applyTurn(code, uid); })} />
+      )}
 
       <ul className="player-list" aria-label="Jogadores">
         {players.map((player) => (
           <li key={player.id}>
             <span>{player.name}{player.id === user.uid && " (você)"}{player.status === "dead" ? " · Morto" : ""}{player.handcuffed ? " · Algemado" : ""}</span>
             <span className="role-tag">{player.coins ?? 0} moedas</span>
-            {player.item && <span className="role-tag">{ITEM_LABELS[player.item as GameItem] ?? "Item"}</span>}
+            {isAdmin && mode !== "ai" && inventory[player.id]?.item && <span className="role-tag">{ITEM_LABELS[inventory[player.id].item!]}</span>}
             {isAdmin && mode !== "ai" && roles[player.id] && <span className="role-tag">{ROLE_LABELS[roles[player.id]]}</span>}
             {isAdmin && room.phase === "lobby" && player.id !== room.masterId && (
               <button type="button" className="link-button" disabled={busy} onClick={() => run(() => removePlayer(code, player.id))}>Remover</button>
@@ -145,16 +197,16 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
             if (selectedMode === "ai") ids.push(user.uid);
             return startGame(code, dealRoles(ids, counts), selectedMode, {
               id: user.uid, name: room.masterName,
-            }, enabledItems);
+            }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])));
           })} />
       )}
 
-      {started && me && (mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day" && room.guidedStage === "day_dice") && (
+      {started && me && (revivedNow || (mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day" && room.guidedStage === "day_dice")) && (
         <section className="game-action-section">
           <h3>Rolagem do D4</h3>
           <p className="setup-hint">Role uma vez por rodada. O resultado é convertido em moedas, com limite de 5 moedas no total.</p>
           <p className="vote-count">{diceRolledCount} de {diceEligiblePlayers.length} jogadores aptos já rolaram.</p>
-          {me.diceRound === room.round ? (
+          {me.diceRound === (revivedNow ? room.round + 1 : room.round) ? (
             <p className="vote-count">Você tirou {me.diceRoll} e recebeu as moedas correspondentes.</p>
           ) : (
             <button className="primary-button wide-button" type="button"
@@ -174,10 +226,10 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
         <section className="game-action-section">
           <h3>Loja da partida</h3>
           <p className="setup-hint">Compras e discussão acontecem ao mesmo tempo. Cada item custa 3 moedas; você pode comprar durante a conversa, mas carregar apenas um item.</p>
-          {me.item ? (
+          {myItem ? (
             <div className="current-item">
-              <span>Seu item: <strong>{ITEM_LABELS[me.item as GameItem] ?? me.item}</strong></span>
-              <ItemRuleDetails item={me.item as GameItem} />
+              <span>Seu item: <strong>{ITEM_LABELS[myItem]}</strong></span>
+              <ItemRuleDetails item={myItem} />
               <button className="secondary-button wide-button" type="button" disabled={busy || me.status !== "alive" || me.handcuffed}
                 onClick={() => run(() => returnRoomItem(code, user.uid))}>Devolver item (+3 moedas)</button>
             </div>
@@ -218,7 +270,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
             <button className="secondary-button wide-button" type="button" disabled={busy || votes.length < 3}
               onClick={() => run(async () => {
                 const result = await resolveRoomVote(code);
-                setNotice(result.heroesWin ? "O Diabo foi eliminado. Vitória dos heróis!" :
+                setNotice(result.winner === "heroes" ? "O Diabo foi eliminado. Vitória dos heróis!" :
+                  result.winner === "villains" ? "Vitória dos vilões!" :
                   result.tied ? "A votação terminou empatada. Ninguém foi eliminado." :
                   `${result.eliminatedName} foi eliminado.`);
               })}>
@@ -231,7 +284,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       )}
 
       {isAdmin && next && (
-        <button className="primary-button wide-button" type="button" disabled={busy || players.length === 0 || (mode === "guided" && room.phase === "day" && room.guidedStage === "day_dice" && !allDiceRolled)}
+        <button className="primary-button wide-button" type="button" disabled={busy || players.length === 0 || (room.phase === "night" && devilPending) || (mode === "guided" && room.phase === "day" && room.guidedStage === "day_dice" && !allDiceRolled)}
           onClick={() => run(() => setGuidedProgress(code, next.phase, room.round + (next.newRound ? 1 : 0), next.guidedStage ?? null))}>
           {next.label}
         </button>

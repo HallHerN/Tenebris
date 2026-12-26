@@ -33,3 +33,11 @@ O acesso permite criar conta (com nome no jogo), entrar com e-mail e senha ou Go
 ## Salas
 
 Quem cria a sala é o admin (Mestre) e controla fases e rodadas; os demais entram pelo código. Crie o banco no Firestore e publique o conteúdo de `firestore.rules` em Firestore Database → Regras.
+
+## Rodada no modo Mestre Guia
+
+1. Dia: cada jogador rola o D4; depois compras e discussão, com cronômetro de 5 minutos.
+2. Julgamento: votação.
+3. Noite: o Mestre chama cada jogador; o Diabo e o Adorador ficam por último. O Mestre aplica cada ação.
+
+Itens e moedas seguem privacidade diferente: as moedas são públicas, o inventário (`rooms/{code}/inventory`) só é visto pelo dono e pelo Mestre.

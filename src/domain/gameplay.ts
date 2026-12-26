@@ -40,7 +40,7 @@ export const ITEM_PRICE = 3;
 export const MAX_COINS = 5;
 export const VOTE_PRICE = 1;
 export const MIN_VOTES = 3;
-export const HANDCUFF_RELEASE_PRICE = 5;
+export const HANDCUFF_RELEASE_PRICE = 4;
 
 export function rollD4(random: () => number = Math.random): number {
   return Math.floor(Math.min(0.999999999, Math.max(0, random())) * 4) + 1;
@@ -71,7 +71,7 @@ export function exchangeItem(player: RuntimePlayer): RuntimePlayer {
 
 export function releaseHandcuffs(player: RuntimePlayer, payerCoins: number): { player: RuntimePlayer; payerCoins: number } {
   if (!player.handcuffed) throw new Error("Este jogador não está algemado.");
-  if (payerCoins < HANDCUFF_RELEASE_PRICE) throw new Error("São necessárias 5 moedas para libertar.");
+  if (payerCoins < HANDCUFF_RELEASE_PRICE) throw new Error("São necessárias 4 moedas para libertar.");
   return { player: { ...player, handcuffed: false }, payerCoins: payerCoins - HANDCUFF_RELEASE_PRICE };
 }
 

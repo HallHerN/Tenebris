@@ -30,7 +30,7 @@ export default function Setup({ playerCount, busy, onStart }: {
       <h2>MODO DE JOGO</h2>
       <div className="mode-switch" role="group" aria-label="Modo de jogo">
         <button type="button" className={mode === "guided" ? "selected" : ""} aria-pressed={mode === "guided"} onClick={() => setMode("guided")}>Mestre Guia</button>
-        <button type="button" className={mode === "ai" ? "selected" : ""} aria-pressed={mode === "ai"} onClick={() => setMode("ai")}>Mestre IA</button>
+        <button type="button" className={mode === "ai" ? "selected" : ""} aria-pressed={mode === "ai"} disabled title="Em desenvolvimento">Mestre IA (em breve)</button>
       </div>
       <p className="setup-hint">
         {mode === "guided"
@@ -56,7 +56,7 @@ export default function Setup({ playerCount, busy, onStart }: {
       <h2>ITENS DISPONÍVEIS</h2>
       <p className="setup-hint">Selecione os itens que poderão aparecer nas compras durante a partida.</p>
       <ul className="player-list">
-        {GAME_ITEMS.map((item) => (
+        {GAME_ITEMS.filter((item) => item !== "handcuff_release").map((item) => (
           <li key={item}>
             <label className="item-choice">
               <input type="checkbox" checked={enabledItems.includes(item)} disabled={busy} onChange={() => toggleItem(item)} />

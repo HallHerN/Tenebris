@@ -436,3 +436,12 @@ footer { position: static; margin-top: 30px; }
 @media (prefers-reduced-motion: reduce) {
   .action-effect-backdrop, .action-effect-card, .action-effect-symbol, .action-effect-card::before, .action-effect-card::after { animation: none !important; }
 }
+
+.countdown { margin: 14px 0; text-align: center; }
+.countdown span { display: block; color: #f0dfd9; font: 700 40px/1.2 monospace; }
+.countdown small { color: #b99a91; font: 12px Arial, sans-serif; }
+.call-button { min-height: 36px; padding: 6px 10px; border: 1px solid #69404a; background: transparent; color: #f0dfd9; cursor: pointer; }
+.call-button:disabled { opacity: .4; cursor: default; }
+.winner-banner { color: #f0dfd9; font-size: 20px; font-weight: 700; text-align: center; }
+.evil-team { color: #d3a9a8; font: 14px Arial, sans-serif; }
+.access-panel select { width: 100%; min-height: 44px; }

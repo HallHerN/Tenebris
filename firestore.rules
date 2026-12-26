@@ -17,6 +17,10 @@ service cloud.firestore {
           : room().phase == 'day' && room().guidedStage == 'shopping_discussion';
       }
 
+      function canShop(player) {
+        return isShopping() || (room().phase == 'night' && player.get('revivedRound', -1) == room().round);
+      }
+
       allow get: if request.auth != null;
 
       allow create: if request.auth != null
@@ -28,7 +32,7 @@ service cloud.firestore {
 
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction', 'discussionStartedAt', 'winner'])
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
         && request.resource.data.round is int
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['guided', 'ai'])
@@ -37,6 +41,7 @@ service cloud.firestore {
         && (!('guidedStage' in request.resource.data) || request.resource.data.guidedStage == null
           || request.resource.data.guidedStage in ['day_dice', 'shopping_discussion'])
         && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list)
+        && (!('winner' in request.resource.data) || request.resource.data.winner in ['heroes', 'villains'])
         && (!('votingClosed' in request.resource.data) || request.resource.data.votingClosed is bool)
         && (!('lastAction' in request.resource.data) || (
           request.resource.data.lastAction is map
@@ -61,12 +66,82 @@ service cloud.firestore {
           && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'mimic', 'peasant'];
       }
 
+      // Inventário privado: cada um vê o seu; o Mestre guia vê todos.
+      match /inventory/{uid} {
+        function player() {
+          return get(/databases/$(database)/documents/rooms/$(code)/players/$(uid)).data;
+        }
+        function playerAfter() {
+          return getAfter(/databases/$(database)/documents/rooms/$(code)/players/$(uid)).data;
+        }
+
+        allow read: if request.auth != null
+          && (request.auth.uid == uid || (room().masterId == request.auth.uid && room().mode != 'ai'));
+
+        allow create: if request.auth != null
+          && room().masterId == request.auth.uid && room().phase == 'lobby'
+          && request.resource.data.keys().hasOnly(['item']) && request.resource.data.item == null;
+
+        // Mestre: descarta o item na morte e registra o uso da folga do Diabo.
+        allow update: if request.auth != null
+          && room().masterId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item', 'skipUsed'])
+          && (request.resource.data.item == null || request.resource.data.item == resource.data.item);
+
+        // Compra ou devolução, sempre junto com o débito ou crédito das moedas.
+        allow update: if request.auth != null
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item'])
+          && player().status == 'alive' && player().handcuffed == false
+          && canShop(player())
+          && ((resource.data.item == null
+              && request.resource.data.item in room().enabledItems
+              && playerAfter().coins == player().coins - 3)
+            || (resource.data.item != null
+              && request.resource.data.item == null
+              && playerAfter().coins == (player().coins >= 2 ? 5 : player().coins + 3)));
+      }
+
+      // Chamadas da noite: só o Mestre e o jogador chamado enxergam.
+      match /turns/{uid} {
+        allow read: if request.auth != null
+          && (request.auth.uid == uid || room().masterId == request.auth.uid);
+
+        allow create, update: if request.auth != null
+          && room().masterId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['round', 'state', 'action', 'targetId']);
+
+        allow update: if request.auth != null
+          && request.auth.uid == uid
+          && room().phase == 'night'
+          && resource.data.round == room().round
+          && resource.data.state == 'open'
+          && request.resource.data.state == 'sent'
+          && request.resource.data.action in ['revive', 'protect', 'shoot', 'kill', 'skip', 'pass']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'action', 'targetId']);
+      }
+
+      // Diabo e Adorador se reconhecem.
+      match /team/{doc} {
+        allow read: if request.auth != null
+          && (room().masterId == request.auth.uid
+            || get(/databases/$(database)/documents/rooms/$(code)/roles/$(request.auth.uid)).data.role in ['devil', 'worshipper']);
+        allow create: if request.auth != null
+          && room().masterId == request.auth.uid && room().phase == 'lobby';
+      }
+
       match /players/{uid} {
         function playerPath(playerId) {
           return /databases/$(database)/documents/rooms/$(code)/players/$(playerId);
         }
         function votePath(playerId) {
           return /databases/$(database)/documents/rooms/$(code)/votes/$(playerId);
+        }
+        function itemBefore() {
+          return get(/databases/$(database)/documents/rooms/$(code)/inventory/$(uid)).data.item;
+        }
+        function itemAfter() {
+          return getAfter(/databases/$(database)/documents/rooms/$(code)/inventory/$(uid)).data.item;
         }
 
         allow read: if request.auth != null
@@ -80,13 +155,12 @@ service cloud.firestore {
             (room().masterId != uid && room().phase == 'lobby')
             || (room().masterId == uid && getAfter(/databases/$(database)/documents/rooms/$(code)).data.mode == 'ai')
           )
-          && request.resource.data.keys().hasOnly(['name', 'joinedAt', 'coins', 'status', 'item', 'handcuffed'])
+          && request.resource.data.keys().hasOnly(['name', 'joinedAt', 'coins', 'status', 'handcuffed'])
           && request.resource.data.name is string
           && request.resource.data.name.size() > 0
           && request.resource.data.name.size() <= 24
           && request.resource.data.coins == 0
           && request.resource.data.status == 'alive'
-          && request.resource.data.item == null
           && request.resource.data.handcuffed == false;
 
         // O jogador só altera o próprio saldo em uma compra, devolução ou voto
@@ -96,18 +170,26 @@ service cloud.firestore {
             && resource.data.status == 'alive'
             && resource.data.handcuffed == false
             && (
-              (isShopping()
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'item'])
-                && resource.data.item == null
-                && request.resource.data.item in room().enabledItems
-                && resource.data.coins >= 3
+              (canShop(resource.data)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
+                && itemBefore() == null
+                && itemAfter() != null
                 && request.resource.data.coins == resource.data.coins - 3)
               ||
-              (isShopping()
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'item'])
-                && resource.data.item != null
-                && request.resource.data.item == null
+              (canShop(resource.data)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
+                && itemBefore() != null
+                && itemAfter() == null
                 && request.resource.data.coins == (resource.data.coins >= 2 ? 5 : resource.data.coins + 3))
+              ||
+              // Quem acabou de reviver rola o D4 na própria noite.
+              (room().phase == 'night' && resource.data.get('revivedRound', -1) == room().round
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'diceRoll', 'diceRound'])
+                && resource.data.get('diceRound', -1) != room().round + 1
+                && request.resource.data.diceRound == room().round + 1
+                && request.resource.data.diceRoll is int
+                && request.resource.data.diceRoll >= 1 && request.resource.data.diceRoll <= 4
+                && request.resource.data.coins == (resource.data.coins + request.resource.data.diceRoll > 5 ? 5 : resource.data.coins + request.resource.data.diceRoll))
               ||
               ((room().mode == 'ai' ? room().automaticStage == 'day_dice' : room().phase == 'day' && room().guidedStage == 'day_dice')
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'diceRoll', 'diceRound'])
@@ -127,11 +209,17 @@ service cloud.firestore {
             ))
           ||
           (request.auth.uid == room().masterId
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'item', 'handcuffed'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed'])
             && request.resource.data.status == 'dead'
             && request.resource.data.coins == 0
-            && request.resource.data.item == null
             && request.resource.data.handcuffed == false)
+          ||
+          (request.auth.uid == room().masterId
+            && resource.data.status == 'dead'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'revivedRound'])
+            && request.resource.data.status == 'alive'
+            && request.resource.data.coins == 0
+            && request.resource.data.revivedRound == room().round)
         );
 
         allow delete: if request.auth != null

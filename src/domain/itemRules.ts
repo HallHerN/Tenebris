@@ -25,7 +25,7 @@ export const ITEM_RULES: Record<GameItem, ItemRule> = {
   },
   handcuffs: {
     status: "defined",
-    summary: "Prende um jogador. Enquanto algemado, não pode realizar ações, votar ou usar itens e habilidades. A libertação pode ocorrer por pagamento de 5 moedas ou pelo uso de uma Chave.",
+    summary: "Prende um jogador. Enquanto algemado, não pode realizar ações, votar ou usar itens e habilidades. A libertação pode ocorrer por pagamento de 4 moedas ou pelo uso de uma Chave.",
   },
   key: {
     status: "defined",
@@ -44,7 +44,7 @@ export const ITEM_RULES: Record<GameItem, ItemRule> = {
   handcuff_release: {
     status: "pending",
     summary: "Item original associado à libertação da Algema, com custo histórico de 4 moedas.",
-    pending: "Confirmar se continua existindo separadamente da libertação por 5 moedas e da Chave.",
+    pending: "Confirmar se continua existindo separadamente da libertação por 4 moedas e da Chave.",
   },
 };
 

@@ -1,12 +1,13 @@
 import {
   collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot, orderBy, query,
-  runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
+  runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Transaction,
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
 import type { GameItem, GameMode, GamePhase, AutomaticStage, GuidedStage } from "../domain/game";
 import type { PlayableRole } from "../domain/deck";
 import { resolveVote } from "../domain/gameplay";
+import { isVillain, winnerOf } from "../domain/night";
 
 export interface RoomInfo {
   masterId: string;
@@ -18,6 +19,8 @@ export interface RoomInfo {
   guidedStage?: GuidedStage;
   enabledItems?: GameItem[];
   votingClosed?: boolean;
+  discussionStartedAt?: { toMillis?: () => number } | number | null;
+  winner?: "heroes" | "villains" | null;
   lastAction?: { actionId: string; type: "death"; targetId: string; targetName: string; round: number };
 }
 
@@ -26,7 +29,7 @@ export interface RoomPlayer {
   name: string;
   coins?: number;
   status?: "alive" | "dead";
-  item?: string | null;
+  revivedRound?: number | null;
   handcuffed?: boolean;
   diceRoll?: number | null;
   diceRound?: number | null;
@@ -41,6 +44,7 @@ function db() {
 
 const roomRef = (code: string) => doc(db(), "rooms", code);
 const playerRef = (code: string, uid: string) => doc(db(), "rooms", code, "players", uid);
+const inventoryRef = (code: string, uid: string) => doc(db(), "rooms", code, "inventory", uid);
 
 export function displayNameOf(user: User): string {
   return (user.displayName || user.email?.split("@")[0] || "Jogador").trim().slice(0, 24);
@@ -80,7 +84,7 @@ export async function joinRoom(code: string, user: User): Promise<void> {
   if (data.phase !== "lobby") throw new Error("A partida desta sala já começou.");
   await setDoc(playerRef(code, user.uid), {
     name: displayNameOf(user), joinedAt: serverTimestamp(),
-    coins: 0, status: "alive", item: null, handcuffed: false,
+    coins: 0, status: "alive", handcuffed: false,
   });
 }
 
@@ -93,7 +97,8 @@ export function setPhase(code: string, phase: GamePhase, round: number): Promise
 }
 
 export function setGuidedProgress(code: string, phase: GamePhase, round: number, guidedStage: GuidedStage): Promise<void> {
-  return updateDoc(roomRef(code), { phase, round, guidedStage, ...(phase === "judgment" ? { votingClosed: false } : {}) });
+  return updateDoc(roomRef(code), { phase, round, guidedStage, ...(phase === "judgment" ? { votingClosed: false } : {}),
+    ...(guidedStage === "shopping_discussion" ? { discussionStartedAt: serverTimestamp() } : {}) });
 }
 
 export function startGame(
@@ -102,15 +107,22 @@ export function startGame(
   mode: GameMode,
   master: { id: string; name: string },
   enabledItems: GameItem[],
+  names: Record<string, string>,
 ): Promise<void> {
   const batch = writeBatch(db());
   for (const [uid, role] of Object.entries(roles)) {
     batch.set(doc(db(), "rooms", code, "roles", uid), { role });
+    batch.set(inventoryRef(code, uid), { item: null });
   }
+  // Diabo e Adorador sempre sabem quem é o outro.
+  batch.set(doc(db(), "rooms", code, "team", "evil"), {
+    members: Object.entries(roles).filter(([, role]) => isVillain(role))
+      .map(([id, role]) => ({ id, role, name: names[id] ?? "Jogador" })),
+  });
   if (mode === "ai") {
     batch.set(playerRef(code, master.id), {
       name: master.name, joinedAt: serverTimestamp(), coins: 0,
-      status: "alive", item: null, handcuffed: false,
+      status: "alive", handcuffed: false,
     });
   }
   batch.update(roomRef(code), {
@@ -142,7 +154,7 @@ export function watchPlayers(code: string, onData: (players: RoomPlayer[]) => vo
     id: item.id, name: item.data().name as string,
     coins: typeof item.data().coins === "number" ? item.data().coins : 0,
     status: item.data().status === "dead" ? "dead" : "alive",
-    item: (item.data().item as string | null) ?? null,
+    revivedRound: typeof item.data().revivedRound === "number" ? item.data().revivedRound : null,
     handcuffed: item.data().handcuffed === true,
     diceRoll: typeof item.data().diceRoll === "number" ? item.data().diceRoll : null,
     diceRound: typeof item.data().diceRound === "number" ? item.data().diceRound : null,
@@ -168,13 +180,16 @@ export async function rollRoomDice(code: string, uid: string): Promise<number> {
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
     const diceOpen = room.mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day" && room.guidedStage === "day_dice";
-    if (!diceOpen) throw new Error("A etapa de rolagem não está aberta.");
+    const revived = room.phase === "night" && player.revivedRound === room.round;
+    // Quem revive rola na própria noite, valendo para o dia seguinte.
+    const diceRound = revived ? room.round + 1 : room.round;
+    if (!diceOpen && !revived) throw new Error("A etapa de rolagem não está aberta.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode rolar o dado.");
-    if (player.diceRound === room.round) throw new Error("Você já rolou o dado nesta rodada.");
+    if (player.diceRound === diceRound) throw new Error("Você já rolou o dado nesta rodada.");
     transaction.update(playerRef(code, uid), {
       coins: Math.min(5, Math.max(0, Number(player.coins ?? 0)) + value),
       diceRoll: value,
-      diceRound: room.round,
+      diceRound,
     });
   });
   return value;
@@ -182,34 +197,36 @@ export async function rollRoomDice(code: string, uid: string): Promise<number> {
 
 // Compras e votação são transações atômicas: o saldo e o registro da ação
 // são gravados juntos, e as regras do Firestore validam o custo.
+async function shopContext(transaction: Transaction, code: string, uid: string) {
+  const roomSnapshot = await transaction.get(roomRef(code));
+  const playerSnapshot = await transaction.get(playerRef(code, uid));
+  const inventorySnapshot = await transaction.get(inventoryRef(code, uid));
+  if (!roomSnapshot.exists() || !playerSnapshot.exists() || !inventorySnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
+  const room = roomSnapshot.data() as RoomInfo;
+  const player = playerSnapshot.data();
+  const open = room.mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion";
+  if (!open && !(room.phase === "night" && player.revivedRound === room.round)) throw new Error("O período de compras não está aberto.");
+  if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode comprar neste momento.");
+  return { room, player, item: inventorySnapshot.data().item as GameItem | null };
+}
+
 export async function purchaseRoomItem(code: string, uid: string, item: GameItem): Promise<void> {
   await runTransaction(db(), async (transaction) => {
-    const roomSnapshot = await transaction.get(roomRef(code));
-    const playerSnapshot = await transaction.get(playerRef(code, uid));
-    if (!roomSnapshot.exists() || !playerSnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
-    const room = roomSnapshot.data() as RoomInfo;
-    const player = playerSnapshot.data();
-    if (room.phase === "lobby" || room.phase === "finished") throw new Error("As compras não estão abertas.");
-    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping_discussion") throw new Error("O período de compras não está aberto.");
-    if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode comprar neste momento.");
-    if (player.item) throw new Error("Você já possui um item. Devolva-o antes de comprar outro.");
-    if (!(room.enabledItems ?? []).includes(item)) throw new Error("Este item não está disponível nesta partida.");
-    if ((player.coins ?? 0) < 3) throw new Error("Você precisa de 3 moedas para comprar.");
-    transaction.update(playerRef(code, uid), { coins: player.coins - 3, item });
+    const current = await shopContext(transaction, code, uid);
+    if (current.item) throw new Error("Você já possui um item. Devolva-o antes de comprar outro.");
+    if (!(current.room.enabledItems ?? []).includes(item)) throw new Error("Este item não está disponível nesta partida.");
+    if ((current.player.coins ?? 0) < 3) throw new Error("Você precisa de 3 moedas para comprar.");
+    transaction.update(playerRef(code, uid), { coins: current.player.coins - 3 });
+    transaction.update(inventoryRef(code, uid), { item });
   });
 }
 
 export async function returnRoomItem(code: string, uid: string): Promise<void> {
   await runTransaction(db(), async (transaction) => {
-    const roomSnapshot = await transaction.get(roomRef(code));
-    const playerSnapshot = await transaction.get(playerRef(code, uid));
-    if (!roomSnapshot.exists() || !playerSnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
-    const room = roomSnapshot.data() as RoomInfo;
-    const player = playerSnapshot.data();
-    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping_discussion") throw new Error("O período de compras não está aberto.");
-    if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode trocar itens neste momento.");
-    if (!player.item) throw new Error("Você não possui item para devolver.");
-    transaction.update(playerRef(code, uid), { coins: Math.min(5, (player.coins ?? 0) + 3), item: null });
+    const current = await shopContext(transaction, code, uid);
+    if (!current.item) throw new Error("Você não possui item para devolver.");
+    transaction.update(playerRef(code, uid), { coins: Math.min(5, (current.player.coins ?? 0) + 3) });
+    transaction.update(inventoryRef(code, uid), { item: null });
   });
 }
 
@@ -244,7 +261,7 @@ export function watchRoomVotes(code: string, onData: (votes: RoomVote[]) => void
   }))), onError);
 }
 
-export async function resolveRoomVote(code: string): Promise<{ eliminatedName: string | null; heroesWin: boolean; tied: boolean }> {
+export async function resolveRoomVote(code: string): Promise<{ eliminatedName: string | null; winner: "heroes" | "villains" | null; tied: boolean }> {
   // Gerado fora da transação para permanecer estável caso o Firestore repita o callback.
   const actionId = `action-${crypto.randomUUID()}`;
   // Fecha primeiro a votação. Cada envio de voto lê o documento da sala;
@@ -285,7 +302,7 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
       return {
         id: item.id, name: data.name as string, role: roles[item.id] as PlayableRole,
         status: data.status === "dead" ? "dead" as const : "alive" as const,
-        coins: Number(data.coins ?? 0), item: (data.item ?? null) as GameItem | null,
+        coins: Number(data.coins ?? 0), item: null,
         handcuffed: data.handcuffed === true, actedThisNight: false, usedItemThisTurn: false,
       };
     });
@@ -302,20 +319,23 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     if (result.eliminatedPlayerId) {
       const eliminated = runtimePlayers.find((player) => player.id === result.eliminatedPlayerId);
       eliminatedName = eliminated?.name ?? "Jogador";
-      transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, item: null, handcuffed: false });
+      transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, handcuffed: false });
+      transaction.update(inventoryRef(code, result.eliminatedPlayerId), { item: null });
       lastAction = {
         actionId,
         type: "death", targetId: result.eliminatedPlayerId, targetName: eliminatedName, round: room.round,
       };
     }
     for (const voteDoc of voteSnapshots) if (voteDoc.exists()) transaction.delete(voteRef(code, voteDoc.id));
-    const update = result.heroesWin
-      ? { phase: "finished", automaticStage: "finished", guidedStage: null, votingClosed: true }
+    const winner = winnerOf(runtimePlayers.map((player) =>
+      player.id === result.eliminatedPlayerId ? { ...player, status: "dead" as const } : player));
+    const update = winner
+      ? { phase: "finished", automaticStage: "finished", guidedStage: null, votingClosed: true, winner }
       : room.mode === "ai"
         ? { phase: "night", automaticStage: "night_actions", guidedStage: null, votingClosed: false }
         : { phase: "night", guidedStage: null, votingClosed: false };
     transaction.update(roomRef(code), { ...update, ...(lastAction ? { lastAction } : {}) });
-    return { eliminatedName, heroesWin: result.heroesWin, tied: !result.eliminatedPlayerId };
+    return { eliminatedName, winner, tied: !result.eliminatedPlayerId };
   });
   if (!resolution) throw new Error("A votação precisa de pelo menos 3 votos válidos. Ela foi reaberta.");
   return resolution;

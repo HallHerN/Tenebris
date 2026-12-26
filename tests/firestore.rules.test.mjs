@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { doc, getDoc, runTransaction, setDoc, updateDoc } from "firebase/firestore";
+import { doc, getDoc, runTransaction, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import {
   assertFails,
   assertSucceeds,
@@ -14,6 +14,7 @@ const roomCode = "ABC234";
 const roomPath = `rooms/${roomCode}`;
 const playerPath = (uid) => `${roomPath}/players/${uid}`;
 const rolePath = (uid) => `${roomPath}/roles/${uid}`;
+const inventoryPath = (uid) => `${roomPath}/inventory/${uid}`;
 const votePath = (uid) => `${roomPath}/votes/${uid}`;
 
 async function seedRoom(overrides = {}) {
@@ -36,9 +37,9 @@ async function seedRoom(overrides = {}) {
         joinedAt: new Date(),
         coins: 3,
         status: "alive",
-        item: null,
         handcuffed: false,
       });
+      await setDoc(doc(db, `${roomPath}/inventory/${uid}`), { item: null });
       await setDoc(doc(db, rolePath(uid)), { role: uid === "p1" ? "devil" : "peasant" });
     }
   });
@@ -150,19 +151,19 @@ test("jogador não pode alterar o papel secreto de outro jogador", async () => {
 test("compras são permitidas ao mesmo tempo que a discussão, depois das rolagens", async () => {
   await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
   const db = testEnv.authenticatedContext("p2").firestore();
-  await assertSucceeds(updateDoc(doc(db, playerPath("p2")), {
-    coins: 0,
-    item: "harp",
-  }));
+  const batch = writeBatch(db);
+  batch.update(doc(db, playerPath("p2")), { coins: 0 });
+  batch.update(doc(db, inventoryPath("p2")), { item: "harp" });
+  await assertSucceeds(batch.commit());
 });
 
 test("compras não são permitidas enquanto os jogadores ainda estão rolando o D4", async () => {
   await seedRoom({ phase: "day", guidedStage: "day_dice" });
   const db = testEnv.authenticatedContext("p2").firestore();
-  await assertFails(updateDoc(doc(db, playerPath("p2")), {
-    coins: 0,
-    item: "harp",
-  }));
+  const batch = writeBatch(db);
+  batch.update(doc(db, playerPath("p2")), { coins: 0 });
+  batch.update(doc(db, inventoryPath("p2")), { item: "harp" });
+  await assertFails(batch.commit());
 });
 
 
@@ -192,4 +193,37 @@ test("jogador não pode publicar eventos de morte na sala", async () => {
       round: 1,
     },
   }));
+});
+
+test("inventário é privado: só o dono e o Mestre guia leem", async () => {
+  await seedRoom();
+  await assertSucceeds(getDoc(doc(testEnv.authenticatedContext("p2").firestore(), inventoryPath("p2"))));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext("p3").firestore(), inventoryPath("p2"))));
+  await assertSucceeds(getDoc(doc(testEnv.authenticatedContext("master").firestore(), inventoryPath("p2"))));
+});
+
+test("jogador não ganha item sem pagar", async () => {
+  await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
+  const db = testEnv.authenticatedContext("p2").firestore();
+  await assertFails(updateDoc(doc(db, inventoryPath("p2")), { item: "harp" }));
+});
+
+test("chamada noturna: só o chamado responde, e uma vez", async () => {
+  await seedRoom({ phase: "night" });
+  const master = testEnv.authenticatedContext("master").firestore();
+  await assertSucceeds(setDoc(doc(master, `${roomPath}/turns/p2`), { round: 1, state: "open", action: null, targetId: null }));
+  const other = testEnv.authenticatedContext("p3").firestore();
+  await assertFails(getDoc(doc(other, `${roomPath}/turns/p2`)));
+  const called = testEnv.authenticatedContext("p2").firestore();
+  await assertSucceeds(updateDoc(doc(called, `${roomPath}/turns/p2`), { state: "sent", action: "pass", targetId: null }));
+  await assertFails(updateDoc(doc(called, `${roomPath}/turns/p2`), { action: "kill", targetId: "p3" }));
+});
+
+test("só o Diabo, o Adorador e o Mestre veem o time do mal", async () => {
+  await seedRoom();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `${roomPath}/team/evil`), { members: [] });
+  });
+  await assertSucceeds(getDoc(doc(testEnv.authenticatedContext("p1").firestore(), `${roomPath}/team/evil`)));
+  await assertFails(getDoc(doc(testEnv.authenticatedContext("p2").firestore(), `${roomPath}/team/evil`)));
 });
