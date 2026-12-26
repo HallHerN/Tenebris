@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { ITEM_LABELS, ROLE_LABELS, type GameItem, type GameMode, type GamePhase } from "../domain/game";
 import { dealRoles, type PlayableRole, type RoleCounts } from "../domain/deck";
@@ -78,6 +78,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     return watchRoomVotes(code, setVotes, fail);
   }, [code, started]);
 
+  const completeActiveEffect = useCallback(() => setActiveEffect(null), []);
+
   async function run(action: () => Promise<void>) {
     setError(""); setNotice(""); setBusy(true);
     try { await action(); }
@@ -105,7 +107,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   return (
     <div className="access-panel">
-      <ActionEffect action={activeEffect} onComplete={() => setActiveEffect(null)} />
+      <ActionEffect action={activeEffect} onComplete={completeActiveEffect} />
       <h2>SALA</h2>
       <p className="room-code">{code}</p>
       <p>{PHASE_LABELS[room.phase]}{room.round > 0 && ` · Rodada ${room.round}`}</p>
