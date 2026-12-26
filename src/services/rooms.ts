@@ -4,7 +4,7 @@ import {
 } from "firebase/firestore";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
-import type { GameItem, GameMode, GamePhase, AutomaticStage } from "../domain/game";
+import type { GameItem, GameMode, GamePhase, AutomaticStage, GuidedStage } from "../domain/game";
 import type { PlayableRole } from "../domain/deck";
 import { resolveVote } from "../domain/gameplay";
 
@@ -15,6 +15,7 @@ export interface RoomInfo {
   round: number;
   mode?: GameMode;
   automaticStage?: AutomaticStage | null;
+  guidedStage?: GuidedStage;
   enabledItems?: GameItem[];
 }
 
@@ -89,6 +90,10 @@ export function setPhase(code: string, phase: GamePhase, round: number): Promise
   return updateDoc(roomRef(code), { phase, round });
 }
 
+export function setGuidedProgress(code: string, phase: GamePhase, round: number, guidedStage: GuidedStage): Promise<void> {
+  return updateDoc(roomRef(code), { phase, round, guidedStage });
+}
+
 export function startGame(
   code: string,
   roles: Record<string, PlayableRole>,
@@ -111,6 +116,7 @@ export function startGame(
     round: 1,
     mode,
     automaticStage: mode === "ai" ? "night_actions" : null,
+    guidedStage: mode === "guided" ? "day_dice" : null,
     enabledItems,
   });
   return batch.commit();
@@ -159,7 +165,7 @@ export async function rollRoomDice(code: string, uid: string): Promise<number> {
     if (!roomSnapshot.exists() || !playerSnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
-    const diceOpen = room.mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day";
+    const diceOpen = room.mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day" && room.guidedStage === "day_dice";
     if (!diceOpen) throw new Error("A etapa de rolagem não está aberta.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode rolar o dado.");
     if (player.diceRound === room.round) throw new Error("Você já rolou o dado nesta rodada.");
@@ -182,7 +188,7 @@ export async function purchaseRoomItem(code: string, uid: string, item: GameItem
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
     if (room.phase === "lobby" || room.phase === "finished") throw new Error("As compras não estão abertas.");
-    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day") throw new Error("O período de compras não está aberto.");
+    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping") throw new Error("O período de compras não está aberto.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode comprar neste momento.");
     if (player.item) throw new Error("Você já possui um item. Devolva-o antes de comprar outro.");
     if (!(room.enabledItems ?? []).includes(item)) throw new Error("Este item não está disponível nesta partida.");
@@ -198,7 +204,7 @@ export async function returnRoomItem(code: string, uid: string): Promise<void> {
     if (!roomSnapshot.exists() || !playerSnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
     const room = roomSnapshot.data() as RoomInfo;
     const player = playerSnapshot.data();
-    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day") throw new Error("O período de compras não está aberto.");
+    if (room.mode === "ai" ? room.automaticStage !== "shopping" : room.phase !== "day" || room.guidedStage !== "shopping") throw new Error("O período de compras não está aberto.");
     if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode trocar itens neste momento.");
     if (!player.item) throw new Error("Você não possui item para devolver.");
     transaction.update(playerRef(code, uid), { coins: Math.min(5, (player.coins ?? 0) + 3), item: null });
@@ -278,10 +284,10 @@ export async function resolveRoomVote(code: string): Promise<{ eliminatedName: s
     }
     for (const voteDoc of voteSnapshots) if (voteDoc.exists()) transaction.delete(voteRef(code, voteDoc.id));
     const update = result.heroesWin
-      ? { phase: "finished", automaticStage: "finished" }
+      ? { phase: "finished", automaticStage: "finished", guidedStage: null }
       : room.mode === "ai"
-        ? { phase: "night", automaticStage: "night_actions" }
-        : { phase: "night" };
+        ? { phase: "night", automaticStage: "night_actions", guidedStage: null }
+        : { phase: "night", guidedStage: null };
     transaction.update(roomRef(code), update);
     return { eliminatedName, heroesWin: result.heroesWin, tied: !result.eliminatedPlayerId };
   });
