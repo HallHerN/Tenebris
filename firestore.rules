@@ -28,7 +28,7 @@ service cloud.firestore {
 
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction'])
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
         && request.resource.data.round is int
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['guided', 'ai'])
@@ -37,7 +37,17 @@ service cloud.firestore {
         && (!('guidedStage' in request.resource.data) || request.resource.data.guidedStage == null
           || request.resource.data.guidedStage in ['day_dice', 'shopping_discussion'])
         && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list)
-        && (!('votingClosed' in request.resource.data) || request.resource.data.votingClosed is bool);
+        && (!('votingClosed' in request.resource.data) || request.resource.data.votingClosed is bool)
+        && (!('lastAction' in request.resource.data) || (
+          request.resource.data.lastAction is map
+          && request.resource.data.lastAction.keys().hasOnly(['actionId', 'type', 'targetId', 'targetName', 'round'])
+          && request.resource.data.lastAction.type == 'death'
+          && request.resource.data.lastAction.actionId is string
+          && request.resource.data.lastAction.targetId is string
+          && request.resource.data.lastAction.targetName is string
+          && request.resource.data.lastAction.targetName.size() <= 24
+          && request.resource.data.lastAction.round is int
+        ));
 
       match /roles/{uid} {
         allow read: if request.auth != null
