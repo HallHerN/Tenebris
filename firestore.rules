@@ -14,7 +14,7 @@ service cloud.firestore {
       function isShopping() {
         return room().mode == 'ai'
           ? room().automaticStage == 'shopping'
-          : room().phase == 'day' && room().guidedStage == 'shopping';
+          : room().phase == 'day' && room().guidedStage == 'shopping_discussion';
       }
 
       allow get: if request.auth != null;
@@ -35,7 +35,7 @@ service cloud.firestore {
         && (!('automaticStage' in request.resource.data) || request.resource.data.automaticStage == null
           || request.resource.data.automaticStage in ['night_actions', 'day_dice', 'shopping', 'discussion', 'voting', 'finished'])
         && (!('guidedStage' in request.resource.data) || request.resource.data.guidedStage == null
-          || request.resource.data.guidedStage in ['day_dice', 'shopping', 'discussion'])
+          || request.resource.data.guidedStage in ['day_dice', 'shopping_discussion'])
         && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list)
         && (!('votingClosed' in request.resource.data) || request.resource.data.votingClosed is bool);
 
