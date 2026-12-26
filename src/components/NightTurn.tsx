@@ -4,9 +4,9 @@ import type { NightActionType } from "../domain/night";
 import type { RoomPlayer } from "../services/rooms";
 
 const PROMPTS: Partial<Record<PlayableRole, { text: string; action: NightActionType; button: string; skip: string }>> = {
-  angel: { text: "Quem você quer trazer de volta?", action: "revive", button: "Reviver", skip: "Não usar" },
+  angel: { text: "Quem você quer trazer de volta? Só pode uma vez na partida.", action: "revive", button: "Reviver", skip: "Não usar" },
   soldier: { text: "Quem você quer proteger esta noite?", action: "protect", button: "Proteger", skip: "Não usar" },
-  hunter: { text: "Quer atirar em alguém? Se errar o Diabo, você também morre.", action: "shoot", button: "Atirar", skip: "Não atirar" },
+  hunter: { text: "Quer atirar em alguém? Se errar o Diabo, a vila vota em você automaticamente.", action: "shoot", button: "Atirar", skip: "Não atirar" },
   devil: { text: "Escolha quem assassinar.", action: "kill", button: "Assassinar", skip: "Não matar (só uma vez na partida)" },
 };
 
@@ -16,8 +16,8 @@ const MANUAL: Partial<Record<PlayableRole, string>> = {
   joker: "Resolva a sua troca com o Mestre.",
 };
 
-export default function NightTurn({ role, me, players, skipUsed, busy, onSubmit }: {
-  role: PlayableRole; me: string; players: RoomPlayer[]; skipUsed: boolean; busy: boolean;
+export default function NightTurn({ role, me, players, skipUsed, reviveUsed, busy, onSubmit }: {
+  role: PlayableRole; me: string; players: RoomPlayer[]; skipUsed: boolean; reviveUsed: boolean; busy: boolean;
   onSubmit: (action: NightActionType, targetId: string | null) => void;
 }) {
   const [target, setTarget] = useState("");
@@ -29,9 +29,9 @@ export default function NightTurn({ role, me, players, skipUsed, busy, onSubmit 
   return (
     <section className="game-action-section night-turn">
       <h3>É a sua vez</h3>
-      {!prompt || targets.length === 0 ? (
+      {!prompt || targets.length === 0 || (role === "angel" && reviveUsed) ? (
         <>
-          <p className="setup-hint">{role === "angel" ? "Não há ninguém morto para reviver." : MANUAL[role] ?? "Você não tem ação nesta noite."}</p>
+          <p className="setup-hint">{role === "angel" ? (reviveUsed ? "Você já usou a sua ressurreição." : "Não há ninguém morto para reviver.") : MANUAL[role] ?? "Você não tem ação nesta noite."}</p>
           <button className="primary-button wide-button" type="button" disabled={busy} onClick={() => onSubmit("pass", null)}>Concluir</button>
         </>
       ) : (

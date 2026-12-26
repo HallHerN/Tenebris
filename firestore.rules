@@ -32,7 +32,7 @@ service cloud.firestore {
 
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction', 'discussionStartedAt', 'winner'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction', 'discussionStartedAt', 'winner', 'discussionMinutes', 'announcement'])
         && request.resource.data.phase in ['lobby', 'day', 'judgment', 'night', 'finished']
         && request.resource.data.round is int
         && (!('mode' in request.resource.data) || request.resource.data.mode in ['guided', 'ai'])
@@ -41,6 +41,9 @@ service cloud.firestore {
         && (!('guidedStage' in request.resource.data) || request.resource.data.guidedStage == null
           || request.resource.data.guidedStage in ['day_dice', 'shopping_discussion'])
         && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list)
+        && (!('discussionMinutes' in request.resource.data) || (request.resource.data.discussionMinutes is int
+          && request.resource.data.discussionMinutes >= 1 && request.resource.data.discussionMinutes <= 60))
+        && (!('announcement' in request.resource.data) || request.resource.data.announcement.keys().hasOnly(['round', 'text']))
         && (!('winner' in request.resource.data) || request.resource.data.winner in ['heroes', 'villains'])
         && (!('votingClosed' in request.resource.data) || request.resource.data.votingClosed is bool)
         && (!('lastAction' in request.resource.data) || (
@@ -85,7 +88,7 @@ service cloud.firestore {
         // Mestre: descarta o item na morte e registra o uso da folga do Diabo.
         allow update: if request.auth != null
           && room().masterId == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item', 'skipUsed'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item', 'skipUsed', 'reviveUsed'])
           && (request.resource.data.item == null || request.resource.data.item == resource.data.item);
 
         // Compra ou devolução, sempre junto com o débito ou crédito das moedas.
@@ -213,6 +216,13 @@ service cloud.firestore {
             && request.resource.data.status == 'dead'
             && request.resource.data.coins == 0
             && request.resource.data.handcuffed == false)
+          ||
+          // Julgamento automático do Caçador: 1 moeda de cada votante.
+          (request.auth.uid == room().masterId
+            && room().phase == 'night'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
+            && resource.data.coins >= 1
+            && request.resource.data.coins == resource.data.coins - 1)
           ||
           (request.auth.uid == room().masterId
             && resource.data.status == 'dead'

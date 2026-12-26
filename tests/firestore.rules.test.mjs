@@ -227,3 +227,17 @@ test("só o Diabo, o Adorador e o Mestre veem o time do mal", async () => {
   await assertSucceeds(getDoc(doc(testEnv.authenticatedContext("p1").firestore(), `${roomPath}/team/evil`)));
   await assertFails(getDoc(doc(testEnv.authenticatedContext("p2").firestore(), `${roomPath}/team/evil`)));
 });
+
+test("Mestre cobra só 1 moeda, e apenas à noite, no julgamento do Caçador", async () => {
+  await seedRoom({ phase: "night" });
+  const master = testEnv.authenticatedContext("master").firestore();
+  await assertFails(updateDoc(doc(master, playerPath("p2")), { coins: 0 }));
+  await assertSucceeds(updateDoc(doc(master, playerPath("p2")), { coins: 2 }));
+});
+
+test("tempo de discussão precisa ficar entre 1 e 60 minutos", async () => {
+  await seedRoom({ phase: "lobby" });
+  const master = testEnv.authenticatedContext("master").firestore();
+  await assertFails(updateDoc(doc(master, roomPath), { discussionMinutes: 0 }));
+  await assertSucceeds(updateDoc(doc(master, roomPath), { discussionMinutes: 6 }));
+});

@@ -21,6 +21,8 @@ export interface RoomInfo {
   votingClosed?: boolean;
   discussionStartedAt?: { toMillis?: () => number } | number | null;
   winner?: "heroes" | "villains" | null;
+  discussionMinutes?: number;
+  announcement?: { round: number; text: string };
   lastAction?: { actionId: string; type: "death"; targetId: string; targetName: string; round: number };
 }
 
@@ -108,6 +110,7 @@ export function startGame(
   master: { id: string; name: string },
   enabledItems: GameItem[],
   names: Record<string, string>,
+  discussionMinutes: number,
 ): Promise<void> {
   const batch = writeBatch(db());
   for (const [uid, role] of Object.entries(roles)) {
@@ -132,6 +135,7 @@ export function startGame(
     automaticStage: mode === "ai" ? "night_actions" : null,
     guidedStage: mode === "guided" ? "day_dice" : null,
     enabledItems,
+    discussionMinutes,
   });
   return batch.commit();
 }

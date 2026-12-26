@@ -445,3 +445,5 @@ footer { position: static; margin-top: 30px; }
 .winner-banner { color: #f0dfd9; font-size: 20px; font-weight: 700; text-align: center; }
 .evil-team { color: #d3a9a8; font: 14px Arial, sans-serif; }
 .access-panel select { width: 100%; min-height: 44px; }
+
+.stepper-center { justify-content: center; }

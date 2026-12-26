@@ -3,8 +3,12 @@ import type { CharacterRole, PlayerStatus } from "./game";
 export type NightActionType = "revive" | "protect" | "shoot" | "kill" | "skip" | "pass";
 export type Winner = "heroes" | "villains";
 
-export interface NightPlayer { id: string; role: CharacterRole; status: PlayerStatus; }
-export interface NightResult { deaths: string[]; revivedId?: string; usedSkip?: boolean; winner: Winner | null; }
+export interface NightPlayer { id: string; role: CharacterRole; status: PlayerStatus; coins: number; handcuffed: boolean; }
+export interface Verdict { hunterId: string; voterIds: string[]; condemned: boolean; }
+export interface NightResult { deaths: string[]; revivedId?: string; usedSkip?: boolean; usedRevive?: boolean; verdict?: Verdict; winner: Winner | null; }
+
+/** Votação mínima válida (livro, seção 8). */
+const MIN_VOTERS = 3;
 
 export const isVillain = (role?: CharacterRole) => role === "devil" || role === "worshipper";
 
@@ -23,8 +27,9 @@ export function resolveNightAction(input: {
   targetId: string | null;
   protectedIds: string[];
   skipUsed: boolean;
+  reviveUsed: boolean;
 }): NightResult {
-  const { players, actorId, action, targetId, protectedIds, skipUsed } = input;
+  const { players, actorId, action, targetId, protectedIds, skipUsed, reviveUsed } = input;
   const actor = players.find((player) => player.id === actorId);
   if (!actor || actor.status !== "alive") throw new Error("Esse personagem não pode agir.");
   const target = players.find((player) => player.id === targetId);
@@ -35,14 +40,25 @@ export function resolveNightAction(input: {
   };
 
   const result: NightResult = { deaths: [], winner: null };
-  if (action === "revive") result.revivedId = need("angel", "dead").id;
+  if (action === "revive") {
+    if (reviveUsed) throw new Error("O Anjo já usou a ressurreição nesta partida.");
+    result.revivedId = need("angel", "dead").id;
+    result.usedRevive = true;
+  }
   else if (action === "protect") need("soldier", "alive");
   else if (action === "shoot") {
     const victim = need("hunter", "alive");
     if (victim.id === actorId) throw new Error("Alvo inválido.");
     result.deaths.push(victim.id);
-    // Errou o Diabo: o Caçador também morre.
-    if (victim.role !== "devil") result.deaths.push(actorId);
+    // Errou o Diabo: a vila inteira vota no Caçador, automaticamente.
+    if (victim.role !== "devil") {
+      const voterIds = players.filter((player) => player.id !== actorId && player.id !== victim.id
+        && player.status === "alive" && !player.handcuffed && player.coins >= 1).map((player) => player.id);
+      const condemned = voterIds.length >= MIN_VOTERS;
+      // Sem votantes suficientes a votação não vale e ninguém é cobrado.
+      result.verdict = { hunterId: actorId, voterIds: condemned ? voterIds : [], condemned };
+      if (condemned) result.deaths.push(actorId);
+    }
   } else if (action === "kill") {
     const victim = need("devil", "alive");
     if (victim.id === actorId) throw new Error("Alvo inválido.");

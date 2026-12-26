@@ -6,7 +6,7 @@ import Setup from "./Setup";
 import MyCard from "./MyCard";
 import ActionEffect from "./ActionEffect";
 import ItemRuleDetails from "./ItemRuleDetails";
-import Countdown from "./Countdown";
+import Countdown, { DEFAULT_MINUTES } from "./Countdown";
 import NightTurn from "./NightTurn";
 import NightMaster from "./NightMaster";
 import { isVillain } from "../domain/night";
@@ -157,12 +157,14 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       {room.winner && <p className="winner-banner">{room.winner === "heroes" ? "Vitória dos heróis!" : "Vitória dos vilões!"}</p>}
 
+      {room.announcement?.round === room.round && <p className="feedback" role="status">{room.announcement.text}</p>}
+
       {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []} />}
 
-      {mode === "guided" && room.phase === "day" && room.guidedStage === "shopping_discussion" && discussionStart && <Countdown startedAt={discussionStart} />}
+      {mode === "guided" && room.phase === "day" && room.guidedStage === "shopping_discussion" && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
 
       {night && me && currentRole && me.status === "alive" && !me.handcuffed && myTurn?.state === "open" && (
-        <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true}
+        <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true} reviveUsed={inventory[user.uid]?.reviveUsed === true}
           onSubmit={(action, targetId) => run(() => submitTurn(code, user.uid, action, targetId))} />
       )}
       {night && myTurn && myTurn.state !== "open" && currentRole === "worshipper" && <p className="setup-hint">Você acordou com o Diabo.</p>}
@@ -192,12 +194,12 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       {isAdmin && room.phase === "lobby" && (
         <Setup playerCount={players.filter((player) => player.id !== room.masterId).length} busy={busy}
-          onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[]) => run(() => {
+          onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[], discussionMinutes: number) => run(() => {
             const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
             if (selectedMode === "ai") ids.push(user.uid);
             return startGame(code, dealRoles(ids, counts), selectedMode, {
               id: user.uid, name: room.masterName,
-            }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])));
+            }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), discussionMinutes);
           })} />
       )}
 

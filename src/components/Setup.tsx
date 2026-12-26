@@ -1,14 +1,16 @@
 import { useMemo, useState } from "react";
 import { PLAYABLE_ROLES, type RoleCounts } from "../domain/deck";
 import { GAME_ITEMS, ITEM_LABELS, ROLE_LABELS, type GameItem, type GameMode } from "../domain/game";
+import { DEFAULT_MINUTES } from "./Countdown";
 import { validateGameSetup } from "../domain/validateSetup";
 
 export default function Setup({ playerCount, busy, onStart }: {
   playerCount: number;
   busy: boolean;
-  onStart: (counts: RoleCounts, mode: GameMode, enabledItems: GameItem[]) => void;
+  onStart: (counts: RoleCounts, mode: GameMode, enabledItems: GameItem[], discussionMinutes: number) => void;
 }) {
   const [counts, setCounts] = useState<RoleCounts>({});
+  const [minutes, setMinutes] = useState(DEFAULT_MINUTES);
   const [mode, setMode] = useState<GameMode>("guided");
   const [enabledItems, setEnabledItems] = useState<GameItem[]>([]);
   const effectivePlayerCount = playerCount + (mode === "ai" ? 1 : 0);
@@ -36,6 +38,13 @@ export default function Setup({ playerCount, busy, onStart }: {
         {mode === "guided"
           ? "O Mestre conduz as fases e não recebe uma carta."
           : "O Mestre recebe uma carta e joga. A sequência automática organiza os turnos e as fases."}
+      </p>
+
+      <h2>TEMPO DE DISCUSSÃO</h2>
+      <p className="stepper stepper-center">
+        <button type="button" aria-label="Menos um minuto" disabled={busy || minutes <= 1} onClick={() => setMinutes(minutes - 1)}>−</button>
+        <b>{minutes} min</b>
+        <button type="button" aria-label="Mais um minuto" disabled={busy || minutes >= 60} onClick={() => setMinutes(minutes + 1)}>+</button>
       </p>
 
       <h2>PERSONAGENS DA PARTIDA</h2>
@@ -68,7 +77,7 @@ export default function Setup({ playerCount, busy, onStart }: {
       {!check.valid && total > 0 && <p className="feedback">{check.errors[0]}</p>}
       <button className="primary-button wide-button" type="button"
         disabled={busy || effectivePlayerCount === 0 || !check.valid}
-        onClick={() => onStart(counts, mode, enabledItems)}>
+        onClick={() => onStart(counts, mode, enabledItems, minutes)}>
         Sortear cartas e iniciar
       </button>
     </section>

@@ -5,7 +5,7 @@ import type { PlayableRole } from "../domain/deck";
 import type { GameItem } from "../domain/game";
 
 export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; }
-export interface Inventory { item: GameItem | null; skipUsed?: boolean; }
+export interface Inventory { item: GameItem | null; skipUsed?: boolean; reviveUsed?: boolean; }
 export interface TeamMember { id: string; name: string; role: PlayableRole; }
 
 const db = () => getFirestore(auth!.app);
@@ -60,6 +60,7 @@ export async function applyTurn(code: string, actorId: string): Promise<Winner |
     const result = resolveNightAction({
       players: players.filter((item) => item.exists()).map((item) => ({
         id: item.id, role: roles[item.id], status: item.data()!.status === "dead" ? "dead" : "alive",
+        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true,
       })),
       actorId,
       action: turn.action,
@@ -68,6 +69,7 @@ export async function applyTurn(code: string, actorId: string): Promise<Winner |
         .filter((item) => item.round === room.round && item.state === "done" && item.action === "protect" && item.targetId)
         .map((item) => item.targetId!),
       skipUsed: inventory?.skipUsed === true,
+      reviveUsed: inventory?.reviveUsed === true,
     });
 
     for (const uid of result.deaths) {
@@ -76,12 +78,28 @@ export async function applyTurn(code: string, actorId: string): Promise<Winner |
     }
     // Volta sem moedas e sem itens; rola o D4 e compra ainda nesta noite.
     if (result.revivedId) transaction.update(ref(code, "players", result.revivedId), { status: "alive", coins: 0, revivedRound: room.round });
+    // Quem revive recupera todas as habilidades (livro, 9.2).
+    if (result.revivedId) transaction.update(ref(code, "inventory", result.revivedId), { skipUsed: false, reviveUsed: false });
+    if (result.usedRevive) transaction.update(ref(code, "inventory", actorId), { reviveUsed: true });
+    // Julgamento do Caçador: cada votante paga 1 moeda.
+    for (const uid of result.verdict?.voterIds ?? []) {
+      const voter = players.find((item) => item.id === uid)!.data()!;
+      transaction.update(ref(code, "players", uid), { coins: voter.coins - 1 });
+    }
     if (result.usedSkip) transaction.update(ref(code, "inventory", actorId), { skipUsed: true });
     transaction.update(ref(code, "turns", actorId), { state: "done" });
 
     const victimId = result.deaths[0];
     const victim = players.find((item) => item.id === victimId)?.data();
+    const hunterName = players.find((item) => item.id === result.verdict?.hunterId)?.data()?.name;
+    const announcement = result.verdict && {
+      round: room.round,
+      text: result.verdict.condemned
+        ? `${hunterName} atirou e errou. A vila votou (${result.verdict.voterIds.length} votos) e ele foi executado.`
+        : `${hunterName} atirou e errou, mas não houve 3 jogadores com moedas para a votação. Ele sobreviveu.`,
+    };
     const update = {
+      ...(announcement ? { announcement } : {}),
       ...(victim ? { lastAction: { actionId, type: "death", targetId: victimId, targetName: victim.name, round: room.round } } : {}),
       ...(result.winner ? { phase: "finished", guidedStage: null, winner: result.winner } : {}),
     };
