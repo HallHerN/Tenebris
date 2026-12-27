@@ -49,9 +49,8 @@ export const CHARACTER_ABILITIES: Record<CharacterRole, CharacterAbilityRule> = 
     pending: "Confirmar se o julgamento forçado segue todas as regras normais de votação.",
   },
   joker: {
-    status: "pending",
-    summary: "O documento descreve dois modos. Coringa Infinito: troca de personagem com outro jogador; quem recebe o Coringa passa a ser o novo Coringa e pode trocar novamente; a troca pode continuar indefinidamente. Coringa Infinito desativado: troca com outro jogador, assume o personagem recebido e o dono original vira Camponês; depois o Coringa sai da partida. O documento prevê exceções quando a troca envolve o Adorador.",
-    pending: "Confirmar a versão definitiva dos dois modos: há decisões posteriores do projeto que divergem do texto desta versão do livro.",
+    status: "defined",
+    summary: "Durante a noite, troca de carta com outro jogador, e a troca vale na hora: você assume o personagem dele (até o Diabo) e ele vira Camponês. Se escolher o Adorador, ele continua Adorador e você vira Camponês.",
   },
   hermit: {
     status: "pending",

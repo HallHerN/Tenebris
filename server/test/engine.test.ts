@@ -157,3 +157,16 @@ test("todos pulando, a discussão e a votação terminam com aviso", async () =>
   assert.equal((await get("")).automaticStage, "night_actions");
   assert.match((await get("")).announcement.text, /Votação pulada/);
 });
+
+for (const [card, joker, target] of [["devil", "devil", "peasant"], ["worshipper", "peasant", "worshipper"]]) {
+  test(`Coringa escolhe ${card}: ele vira ${joker} e o alvo fica ${target}`, async () => {
+    await nightWith(["joker", card, card === "devil" ? "angel" : "devil", "peasant", "peasant"]);
+    for (let turn; (turn = (await advance(), await openTurn())).id !== "p1";) {
+      await turn.ref.update({ state: "sent", action: "pass", targetId: null });
+    }
+    await (await openTurn()).ref.update({ state: "sent", action: "swap", targetId: "p2" });
+    await advance();
+    assert.equal((await get("/roles/p1")).role, joker);
+    assert.equal((await get("/roles/p2")).role, target);
+  });
+}

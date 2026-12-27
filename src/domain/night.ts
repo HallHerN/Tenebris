@@ -111,8 +111,9 @@ export function planDawn(input: {
 }
 
 /**
- * Troca do Coringa, que vale na hora. Ele assume a carta do alvo e o alvo vira
- * Camponês; com o Adorador os dois apenas trocam (livro, 3.8).
+ * Troca do Coringa, que vale na hora. Ele assume a carta do alvo (inclusive a do
+ * Diabo) e o alvo vira Camponês. Com o Adorador não há troca: o Adorador continua
+ * Adorador e o Coringa vira Camponês.
  */
 export function planSwap(input: { round: number; jokerId: string; players: NightPlayer[]; turns: NightTurnData[] }): {
   writes: Write[];
@@ -127,21 +128,15 @@ export function planSwap(input: { round: number; jokerId: string; players: Night
   if (!turn || turn.state !== "sent" || turn.action !== "swap" || joker?.role !== "joker") throw new Error("Não há troca pendente.");
   if (!target || target.id === jokerId || target.status !== "alive") throw new Error("Alvo inválido.");
 
-  const roles: Record<string, CharacterRole> = {
-    [joker.id]: target.role,
-    [target.id]: target.role === "worshipper" ? "joker" : "peasant",
-  };
+  const worshipper = target.role === "worshipper";
+  const roles: Record<string, CharacterRole> = worshipper
+    ? { [joker.id]: "peasant" }
+    : { [joker.id]: target.role, [target.id]: "peasant" };
   const writes: Write[] = Object.entries(roles).map(([id, role]) => ({ group: "roles", id, data: { role } }));
   writes.push({ group: "turns", id: jokerId, data: { state: "done" } });
+  // Quem perdeu a carta e ainda não respondeu passa a jogar como Camponês.
   const pending = turns.find((item) => item.id === target.id && item.round === round);
-  if (target.role === "worshipper") {
-    // Quem recebeu o Coringa não troca de volta na mesma noite.
-    if (!pending || pending.state === "open") {
-      writes.push({ group: "turns", id: target.id, data: { round, state: "done", role: "joker", action: "pass", targetId: null } });
-    }
-  } else if (pending?.state === "open") {
-    writes.push({ group: "turns", id: target.id, data: { role: "peasant" } });
-  }
+  if (!worshipper && pending?.state === "open") writes.push({ group: "turns", id: target.id, data: { role: "peasant" } });
   const team = players.map((player) => ({ id: player.id, name: player.name, role: roles[player.id] ?? player.role }))
     .filter((player) => isVillain(player.role));
   return { writes, team, callAgain: target.role === "devil" };

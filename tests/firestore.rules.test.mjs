@@ -293,3 +293,28 @@ test("só o Mestre guia troca cartas, e apenas à noite", async () => {
   await assertFails(updateDoc(doc(player, rolePath("p2")), { role: "devil" }));
   await assertSucceeds(updateDoc(doc(master, rolePath("p2")), { role: "joker" }));
 });
+
+test("a troca do Coringa, como o Mestre guia grava, passa nas regras", async () => {
+  await seedRoom({ phase: "night" });
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, rolePath("p1")), { role: "joker" });
+    await setDoc(doc(db, rolePath("p2")), { role: "angel" });
+    await setDoc(doc(db, `${roomPath}/team/evil`), { members: [] });
+    await setDoc(doc(db, `${roomPath}/turns/p1`), { round: 1, state: "sent", role: "joker", action: "swap", targetId: "p2" });
+  });
+  const master = testEnv.authenticatedContext("master").firestore();
+  await assertSucceeds(runTransaction(master, async (transaction) => {
+    await transaction.get(doc(master, roomPath));
+    for (const id of ["p1", "p2"]) {
+      await transaction.get(doc(master, playerPath(id)));
+      await transaction.get(doc(master, rolePath(id)));
+      await transaction.get(doc(master, inventoryPath(id)));
+    }
+    await transaction.get(doc(master, `${roomPath}/turns/p1`));
+    transaction.set(doc(master, rolePath("p1")), { role: "angel" }, { merge: true });
+    transaction.set(doc(master, rolePath("p2")), { role: "peasant" }, { merge: true });
+    transaction.set(doc(master, `${roomPath}/turns/p1`), { state: "done" }, { merge: true });
+    transaction.set(doc(master, `${roomPath}/team/evil`), { members: [] });
+  }));
+});
