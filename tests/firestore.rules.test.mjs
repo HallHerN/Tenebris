@@ -277,3 +277,19 @@ test("no modo IA o criador não espia nem mexe na partida", async () => {
   await assertFails(updateDoc(doc(creator, roomPath), { mode: "guided" }));
   await assertFails(updateDoc(doc(creator, playerPath("p2")), { status: "dead", coins: 0, handcuffed: false }));
 });
+
+test("pular só na etapa aberta, na rodada atual e em nome próprio", async () => {
+  await seedRoom({ phase: "judgment" });
+  const player = testEnv.authenticatedContext("p2").firestore();
+  await assertFails(setDoc(doc(player, `${roomPath}/skips/p3`), { round: 1, stage: "voting" }));
+  await assertFails(setDoc(doc(player, `${roomPath}/skips/p2`), { round: 1, stage: "discussion" }));
+  await assertSucceeds(setDoc(doc(player, `${roomPath}/skips/p2`), { round: 1, stage: "voting" }));
+});
+
+test("só o Mestre guia troca cartas, e apenas à noite", async () => {
+  await seedRoom({ phase: "night" });
+  const master = testEnv.authenticatedContext("master").firestore();
+  const player = testEnv.authenticatedContext("p2").firestore();
+  await assertFails(updateDoc(doc(player, rolePath("p2")), { role: "devil" }));
+  await assertSucceeds(updateDoc(doc(master, rolePath("p2")), { role: "joker" }));
+});

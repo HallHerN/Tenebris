@@ -98,3 +98,62 @@ test("votação sem 3 votos devolve a moeda e volta para a noite", async () => {
   assert.equal((await get("/players/p1")).coins, 2);
   assert.equal((await get("")).automaticStage, "night_actions");
 });
+
+/** Coloca a sala na noite com cartas escolhidas. */
+async function nightWith(cards: string[]) {
+  await advance();
+  for (const [i, id] of ids.entries()) await room.collection("roles").doc(id).set({ role: cards[i] });
+  await room.update({ phase: "night", automaticStage: "night_actions" });
+}
+/** Joga a noite: cada chamado faz o que estiver combinado, ou passa. */
+async function playNight(choices: Record<string, [string, string]>) {
+  const played: string[] = [];
+  await advance();
+  while ((await get("")).automaticStage === "night_actions") {
+    const turn = await openTurn();
+    const [action, targetId] = choices[turn.id] ?? ["pass", null];
+    played.push(turn.id);
+    await turn.ref.update({ state: "sent", action, targetId });
+    await advance();
+  }
+  return played;
+}
+
+test("o tiro só vale ao amanhecer: quem foi atingido ainda joga naquela noite", async () => {
+  await nightWith(["hunter", "angel", "devil", "peasant", "peasant"]);
+  await room.collection("players").doc("p4").update({ status: "dead" });
+  // random = 0: o Caçador (p1) é chamado antes do Anjo (p2).
+  await advance();
+  const first = await openTurn();
+  const played = await playNight({ p1: ["shoot", "p2"], p2: ["revive", "p4"] });
+  assert.ok(first);
+  assert.ok(played.includes("p2"));
+  assert.equal((await get("/players/p2")).status, "dead");
+  assert.equal((await get("/players/p4")).status, "alive");
+  assert.match((await get("")).announcement.text, /Amanheceu/);
+});
+
+test("a troca do Coringa vale na hora", async () => {
+  await nightWith(["joker", "angel", "devil", "peasant", "peasant"]);
+  for (let turn; (turn = (await advance(), await openTurn())).id !== "p1";) {
+    await turn.ref.update({ state: "sent", action: "pass", targetId: null });
+  }
+  await (await openTurn()).ref.update({ state: "sent", action: "swap", targetId: "p2" });
+  await advance();
+  assert.equal((await get("/roles/p1")).role, "angel");
+  assert.equal((await get("/roles/p2")).role, "peasant");
+});
+
+test("todos pulando, a discussão e a votação terminam com aviso", async () => {
+  await advance();
+  await room.update({ round: 2, phase: "day", automaticStage: "shopping", stageEndsAt: now + 300_000 });
+  for (const id of ids) await room.collection("skips").doc(id).set({ round: 2, stage: "discussion" });
+  await step(db, "IAIAIA", now);
+  assert.equal((await get("")).automaticStage, "voting");
+  assert.match((await get("")).announcement.text, /Discussão pulada/);
+  for (const id of ids) await room.collection("players").doc(id).update({ coins: 2 });
+  for (const id of ids) await room.collection("skips").doc(id).set({ round: 2, stage: "voting" });
+  await step(db, "IAIAIA", now);
+  assert.equal((await get("")).automaticStage, "night_actions");
+  assert.match((await get("")).announcement.text, /Votação pulada/);
+});

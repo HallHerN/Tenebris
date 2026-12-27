@@ -6,14 +6,14 @@ import type { RoomPlayer } from "../services/rooms";
 const PROMPTS: Partial<Record<PlayableRole, { text: string; action: NightActionType; button: string; skip: string }>> = {
   angel: { text: "Quem você quer trazer de volta? Só pode uma vez na partida.", action: "revive", button: "Reviver", skip: "Não usar" },
   soldier: { text: "Quem você quer proteger esta noite?", action: "protect", button: "Proteger", skip: "Não usar" },
-  hunter: { text: "Quer atirar em alguém? Se errar o Diabo, a vila vota em você automaticamente.", action: "shoot", button: "Atirar", skip: "Não atirar" },
+  hunter: { text: "Quer atirar em alguém? O tiro vale ao amanhecer; se errar o Diabo, a vila vota em você.", action: "shoot", button: "Atirar", skip: "Não atirar" },
+  joker: { text: "Com quem quer trocar de carta? A troca vale na hora.", action: "swap", button: "Trocar", skip: "Não trocar" },
   devil: { text: "Escolha quem assassinar.", action: "kill", button: "Assassinar", skip: "Não matar (só uma vez na partida)" },
 };
 
 const MANUAL: Partial<Record<PlayableRole, string>> = {
   fortune_teller: "Faça sua mímica para o Mestre.",
   hermit: "Resolva a escolha do item com o Mestre.",
-  joker: "Resolva a sua troca com o Mestre.",
 };
 
 export default function NightTurn({ role, me, players, skipUsed, reviveUsed, busy, onSubmit }: {

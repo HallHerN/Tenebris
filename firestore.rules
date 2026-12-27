@@ -74,9 +74,29 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/rooms/$(code)).data.phase == 'lobby'
           && request.resource.data.keys().hasOnly(['role'])
           && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'mimic', 'peasant'];
+
+        // Troca do Coringa: o Mestre guia altera as cartas durante a noite.
+        allow update: if request.auth != null
+          && room().masterId == request.auth.uid && isGuided() && room().phase == 'night'
+          && request.resource.data.keys().hasOnly(['role'])
+          && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'mimic', 'peasant'];
       }
 
       // Inventário privado: cada um vê o seu; o Mestre guia vê todos.
+      // Pedidos para pular a discussão ou a votação.
+      match /skips/{uid} {
+        allow read: if request.auth != null
+          && (room().masterId == request.auth.uid
+            || exists(/databases/$(database)/documents/rooms/$(code)/players/$(request.auth.uid)));
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['round', 'stage'])
+          && request.resource.data.round == room().round
+          && ((request.resource.data.stage == 'discussion' && isShopping())
+            || (request.resource.data.stage == 'voting' && isVoting()))
+          && get(/databases/$(database)/documents/rooms/$(code)/players/$(uid)).data.status == 'alive'
+          && get(/databases/$(database)/documents/rooms/$(code)/players/$(uid)).data.handcuffed == false;
+      }
+
       match /inventory/{uid} {
         function player() {
           return get(/databases/$(database)/documents/rooms/$(code)/players/$(uid)).data;
@@ -119,7 +139,7 @@ service cloud.firestore {
 
         allow create, update: if request.auth != null
           && room().masterId == request.auth.uid && isGuided()
-          && request.resource.data.keys().hasOnly(['round', 'state', 'action', 'targetId']);
+          && request.resource.data.keys().hasOnly(['round', 'state', 'role', 'action', 'targetId']);
 
         allow update: if request.auth != null
           && request.auth.uid == uid
@@ -127,7 +147,7 @@ service cloud.firestore {
           && resource.data.round == room().round
           && resource.data.state == 'open'
           && request.resource.data.state == 'sent'
-          && request.resource.data.action in ['revive', 'protect', 'shoot', 'kill', 'skip', 'pass']
+          && request.resource.data.action in ['revive', 'protect', 'shoot', 'kill', 'skip', 'swap', 'pass']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'action', 'targetId']);
       }
 
@@ -138,6 +158,8 @@ service cloud.firestore {
             || get(/databases/$(database)/documents/rooms/$(code)/roles/$(request.auth.uid)).data.role in ['devil', 'worshipper']);
         allow create: if request.auth != null
           && room().masterId == request.auth.uid && room().phase == 'lobby';
+        allow update: if request.auth != null
+          && room().masterId == request.auth.uid && isGuided() && room().phase == 'night';
       }
 
       match /players/{uid} {
@@ -224,12 +246,20 @@ service cloud.firestore {
             && request.resource.data.coins == 0
             && request.resource.data.handcuffed == false)
           ||
+          // Votação anulada: o Mestre devolve a moeda e apaga o voto.
+          (request.auth.uid == room().masterId && isGuided()
+            && room().phase == 'judgment'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
+            && request.resource.data.coins == resource.data.coins + 1
+            && exists(votePath(uid)) && !existsAfter(votePath(uid)))
+          ||
           // Julgamento automático do Caçador: 1 moeda de cada votante.
           (request.auth.uid == room().masterId && isGuided()
             && room().phase == 'night'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
-            && resource.data.coins >= 1
-            && request.resource.data.coins == resource.data.coins - 1)
+            && request.resource.data.coins >= 0
+            && request.resource.data.coins < resource.data.coins
+            && request.resource.data.coins >= resource.data.coins - 2)
           ||
           (request.auth.uid == room().masterId && isGuided()
             && resource.data.status == 'dead'

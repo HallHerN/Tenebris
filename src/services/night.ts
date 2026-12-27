@@ -1,10 +1,10 @@
-import { collection, doc, getDocs, getFirestore, onSnapshot, runTransaction, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, doc, getDocs, getFirestore, onSnapshot, runTransaction, setDoc, updateDoc, writeBatch, type DocumentData, type Transaction } from "firebase/firestore";
 import { auth } from "./firebase";
-import { planTurn, type NightActionType, type Winner } from "../domain/night";
+import { planDawn, planSwap, type NightActionType, type NightPlayer, type NightTurnData } from "../domain/night";
 import type { PlayableRole } from "../domain/deck";
 import type { GameItem } from "../domain/game";
 
-export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; deadline?: number; }
+export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; role?: PlayableRole; deadline?: number; }
 export interface Inventory { item: GameItem | null; skipUsed?: boolean; reviveUsed?: boolean; }
 export interface TeamMember { id: string; name: string; role: PlayableRole; }
 
@@ -27,10 +27,17 @@ export const watchTurns = (code: string, uid: string | null, onData: (data: Reco
 export const watchEvilTeam = (code: string, onData: (team: TeamMember[]) => void, onError: Fail) =>
   onSnapshot(ref(code, "team", "evil"), (snapshot) => onData((snapshot.data()?.members ?? []) as TeamMember[]), onError);
 
-export function callPlayers(code: string, round: number, acting: string[], companions: string[] = []): Promise<void> {
+export interface Skip { round: number; stage: "discussion" | "voting"; }
+
+export const watchSkips = (code: string, onData: (skips: Record<string, Skip>) => void, onError: Fail) =>
+  watchOwnOrAll<Skip>(code, "skips", null, onData, onError);
+export const submitSkip = (code: string, uid: string, round: number, stage: Skip["stage"]) =>
+  setDoc(ref(code, "skips", uid), { round, stage });
+
+export function callPlayers(code: string, round: number, roles: Record<string, PlayableRole>, acting: string[], companions: string[] = []): Promise<void> {
   const batch = writeBatch(db());
-  for (const uid of acting) batch.set(ref(code, "turns", uid), { round, state: "open", action: null, targetId: null });
-  for (const uid of companions) batch.set(ref(code, "turns", uid), { round, state: "done", action: "pass", targetId: null });
+  for (const uid of acting) batch.set(ref(code, "turns", uid), { round, state: "open", role: roles[uid], action: null, targetId: null });
+  for (const uid of companions) batch.set(ref(code, "turns", uid), { round, state: "done", role: roles[uid], action: "pass", targetId: null });
   return batch.commit();
 }
 
@@ -38,40 +45,48 @@ export const submitTurn = (code: string, uid: string, action: NightActionType, t
   updateDoc(ref(code, "turns", uid), { state: "sent", action, targetId });
 
 export const skipTurn = (code: string, uid: string, round: number) =>
-  setDoc(ref(code, "turns", uid), { round, state: "done", action: "pass", targetId: null });
+  updateDoc(ref(code, "turns", uid), { round, state: "done", action: "pass", targetId: null });
 
-/** O aparelho do Mestre aplica a ação enviada pelo jogador. */
-export async function applyTurn(code: string, actorId: string): Promise<Winner | null> {
-  const actionId = `night-${crypto.randomUUID()}`;
-  const [playersListed, rolesListed, turnsListed] = await Promise.all(
-    ["players", "roles", "turns"].map((group) => getDocs(collection(db(), "rooms", code, group))),
-  );
+/** Lê a mesa inteira numa transação, para o aparelho do Mestre resolver a noite. */
+async function withTable(
+  code: string,
+  work: (transaction: Transaction, table: { room: DocumentData; players: NightPlayer[]; turns: NightTurnData[]; inventory: Record<string, Inventory> }) => void,
+) {
+  const listed = await Promise.all(["players", "roles", "turns", "inventory"].map((group) => getDocs(collection(db(), "rooms", code, group))));
   return runTransaction(db(), async (transaction) => {
-    const roomRef = doc(db(), "rooms", code);
-    const room = (await transaction.get(roomRef)).data();
-    const players = await Promise.all(playersListed.docs.map((item) => transaction.get(item.ref)));
-    const roles = Object.fromEntries(rolesListed.docs.map((item) => [item.id, item.data().role as PlayableRole]));
-    const turns = await Promise.all(turnsListed.docs.map((item) => transaction.get(item.ref)));
-    const turn = turns.find((item) => item.id === actorId)?.data() as Turn | undefined;
-    if (!room || room.phase !== "night" || !turn || turn.round !== room.round || turn.state !== "sent" || !turn.action) {
-      throw new Error("Não há ação pendente deste jogador.");
-    }
-    const inventory = (await transaction.get(ref(code, "inventory", actorId))).data();
-    const plan = planTurn({
-      round: room.round,
-      actorId,
-      actionId,
+    const room = (await transaction.get(doc(db(), "rooms", code))).data();
+    const [players, roles, turns, inventory] = await Promise.all(listed.map((snapshot) => Promise.all(snapshot.docs.map((item) => transaction.get(item.ref)))));
+    if (!room || room.phase !== "night") throw new Error("A noite já terminou.");
+    const roleOf = Object.fromEntries(roles.filter((item) => item.exists()).map((item) => [item.id, item.data()!.role as PlayableRole]));
+    work(transaction, {
+      room,
       players: players.filter((item) => item.exists()).map((item) => ({
-        id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roles[item.id],
+        id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roleOf[item.id],
         status: item.data()!.status === "dead" ? "dead" : "alive",
         coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true,
       })),
       turns: turns.filter((item) => item.exists()).map((item) => ({ id: item.id, ...(item.data() as Turn) })),
-      skipUsed: inventory?.skipUsed === true,
-      reviveUsed: inventory?.reviveUsed === true,
+      inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
     });
-    for (const change of plan.writes) transaction.update(ref(code, change.group, change.id), change.data);
-    if (Object.keys(plan.room).length) transaction.update(roomRef, plan.room);
-    return plan.winner;
   });
 }
+
+/** A troca do Coringa vale na hora. */
+export const applySwap = (code: string, jokerId: string) => withTable(code, (transaction, table) => {
+  const plan = planSwap({ round: table.room.round, jokerId, players: table.players, turns: table.turns });
+  for (const change of plan.writes) {
+    const data = plan.callAgain && change.group === "turns" && change.id === jokerId ? { round: 0, state: "done" } : change.data;
+    transaction.set(ref(code, change.group, change.id), data, { merge: true });
+  }
+  transaction.set(ref(code, "team", "evil"), { members: plan.team });
+});
+
+/** Amanhecer: aplica de uma vez tudo o que foi escolhido na noite. */
+export const resolveDawn = (code: string) => withTable(code, (transaction, table) => {
+  const plan = planDawn({
+    round: table.room.round, actionId: `night-${crypto.randomUUID()}`,
+    players: table.players, turns: table.turns, inventory: table.inventory,
+  });
+  for (const change of plan.writes) transaction.update(ref(code, change.group, change.id), change.data);
+  transaction.update(doc(db(), "rooms", code), { ...plan.room, guidedStage: plan.winner ? null : "day_dice" });
+});

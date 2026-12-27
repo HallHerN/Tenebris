@@ -2,6 +2,7 @@ import {
   collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Transaction,
 } from "firebase/firestore";
+import { voteMessage } from "../domain/voting";
 import { drawItem } from "../domain/itemCards";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
@@ -101,8 +102,8 @@ export function setPhase(code: string, phase: GamePhase, round: number): Promise
   return updateDoc(roomRef(code), { phase, round });
 }
 
-export function setGuidedProgress(code: string, phase: GamePhase, round: number, guidedStage: GuidedStage): Promise<void> {
-  return updateDoc(roomRef(code), { phase, round, guidedStage, ...(phase === "judgment" ? { votingClosed: false } : {}),
+export function setGuidedProgress(code: string, phase: GamePhase, round: number, guidedStage: GuidedStage, notice?: string): Promise<void> {
+  return updateDoc(roomRef(code), { phase, round, guidedStage, ...(notice ? { announcement: { round, text: notice } } : {}), ...(phase === "judgment" ? { votingClosed: false } : {}),
     ...(guidedStage === "shopping_discussion" ? { discussionStartedAt: serverTimestamp() } : {}) });
 }
 
@@ -264,87 +265,57 @@ export function watchRoomVotes(code: string, onData: (votes: RoomVote[]) => void
   }))), onError);
 }
 
-export async function resolveRoomVote(code: string): Promise<{ eliminatedName: string | null; winner: "heroes" | "villains" | null; tied: boolean }> {
+export async function resolveRoomVote(code: string): Promise<void> {
   // Gerado fora da transação para permanecer estável caso o Firestore repita o callback.
   const actionId = `action-${crypto.randomUUID()}`;
-  // Fecha primeiro a votação. Cada envio de voto lê o documento da sala;
-  // operações concorrentes serão revalidadas após esse fechamento.
+  // Fecha primeiro a votação; assim nenhum voto entra durante a apuração.
   await runTransaction(db(), async (transaction) => {
-    const roomSnapshot = await transaction.get(roomRef(code));
-    if (!roomSnapshot.exists()) throw new Error("Sala não encontrada.");
-    const room = roomSnapshot.data() as RoomInfo;
-    if (room.masterId !== auth?.currentUser?.uid) throw new Error("Somente o Mestre pode concluir a votação.");
-    const votingOpen = room.mode === "ai" ? room.automaticStage === "voting" : room.phase === "judgment";
-    // Se uma tentativa anterior fechou a votação e falhou durante a apuração,
-    // permite retomar a apuração sem reabrir a entrada de novos votos.
-    if (!votingOpen && room.votingClosed !== true) throw new Error("A votação não está aberta.");
+    const room = (await transaction.get(roomRef(code))).data() as RoomInfo | undefined;
+    if (!room || (room.phase !== "judgment" && room.votingClosed !== true)) throw new Error("A votação não está aberta.");
     if (room.votingClosed !== true) transaction.update(roomRef(code), { votingClosed: true });
   });
 
-  // A listagem ocorre apenas depois do fechamento confirmado.
-  const [playersListed, rolesListed, votesListed] = await Promise.all([
-    getDocs(collection(db(), "rooms", code, "players")),
-    getDocs(collection(db(), "rooms", code, "roles")),
-    getDocs(collection(db(), "rooms", code, "votes")),
-  ]);
-  const resolution = await runTransaction(db(), async (transaction) => {
-    const roomSnapshot = await transaction.get(roomRef(code));
-    if (!roomSnapshot.exists()) throw new Error("Sala não encontrada.");
-    const room = roomSnapshot.data() as RoomInfo;
-    if (room.masterId !== auth?.currentUser?.uid) throw new Error("Somente o Mestre pode concluir a votação.");
-    if (room.votingClosed !== true) throw new Error("A votação precisa estar fechada para apuração.");
-
-    const [playerSnapshots, roleSnapshots, voteSnapshots] = await Promise.all([
-      Promise.all(playersListed.docs.map((item) => transaction.get(item.ref))),
-      Promise.all(rolesListed.docs.map((item) => transaction.get(item.ref))),
-      Promise.all(votesListed.docs.map((item) => transaction.get(item.ref))),
-    ]);
-    const roles = Object.fromEntries(roleSnapshots.filter((item) => item.exists()).map((item) => [item.id, item.data().role as PlayableRole]));
-    const runtimePlayers = playerSnapshots.filter((item) => item.exists()).map((item) => {
-      const data = item.data();
+  const listed = await Promise.all(["players", "roles", "votes", "skips"].map((group) => getDocs(collection(db(), "rooms", code, group))));
+  await runTransaction(db(), async (transaction) => {
+    const room = (await transaction.get(roomRef(code))).data() as RoomInfo | undefined;
+    if (!room || room.phase !== "judgment") return;
+    const [players, roles, votes, skips] = await Promise.all(listed.map((snapshot) => Promise.all(snapshot.docs.map((item) => transaction.get(item.ref)))));
+    const roleOf = Object.fromEntries(roles.filter((item) => item.exists()).map((item) => [item.id, item.data()!.role as PlayableRole]));
+    const runtime = players.filter((item) => item.exists()).map((item) => {
+      const data = item.data()!;
       return {
-        id: item.id, name: data.name as string, role: roles[item.id] as PlayableRole,
+        id: item.id, name: data.name as string, role: roleOf[item.id],
         status: data.status === "dead" ? "dead" as const : "alive" as const,
         coins: Number(data.coins ?? 0), item: null,
         handcuffed: data.handcuffed === true, actedThisNight: false, usedItemThisTurn: false,
       };
     });
-    const votes = voteSnapshots.filter((item) => item.exists()).map((item) => ({ voterId: item.id, targetId: item.data().targetId as string }));
-    const result = resolveVote(runtimePlayers, votes);
+    const cast = votes.filter((item) => item.exists()).map((item) => ({ voterId: item.id, targetId: item.data()!.targetId as string }));
+    const skipped = skips.filter((item) => item.exists() && item.data()!.round === room.round && item.data()!.stage === "voting").length;
+    const result = resolveVote(runtime, cast);
+    const out = runtime.find((player) => player.id === result.eliminatedPlayerId);
+    if (out) {
+      transaction.update(playerRef(code, out.id), { status: "dead", coins: 0, handcuffed: false });
+      transaction.update(inventoryRef(code, out.id), { item: null });
+    }
+    // Votação anulada: cada um recebe a moeda de volta.
     if (!result.valid) {
-      // Menos de três votos válidos não encerra a votação definitivamente.
-      // Reabre para que o Mestre possa aguardar os votos restantes.
-      transaction.update(roomRef(code), { votingClosed: false });
-      return null;
+      for (const vote of cast) {
+        const voter = runtime.find((player) => player.id === vote.voterId);
+        if (voter) transaction.update(playerRef(code, voter.id), { coins: voter.coins + 1 });
+      }
     }
-    let eliminatedName: string | null = null;
-    let lastAction: RoomInfo["lastAction"];
-    if (result.eliminatedPlayerId) {
-      const eliminated = runtimePlayers.find((player) => player.id === result.eliminatedPlayerId);
-      eliminatedName = eliminated?.name ?? "Jogador";
-      transaction.update(playerRef(code, result.eliminatedPlayerId), { status: "dead", coins: 0, handcuffed: false });
-      transaction.update(inventoryRef(code, result.eliminatedPlayerId), { item: null });
-      lastAction = {
-        actionId,
-        type: "death", targetId: result.eliminatedPlayerId, targetName: eliminatedName, round: room.round,
-      };
-    }
-    for (const voteDoc of voteSnapshots) if (voteDoc.exists()) transaction.delete(voteRef(code, voteDoc.id));
-    const winner = winnerOf(runtimePlayers.map((player) =>
-      player.id === result.eliminatedPlayerId ? { ...player, status: "dead" as const } : player));
-    const update = winner
-      ? { phase: "finished", automaticStage: "finished", guidedStage: null, votingClosed: true, winner }
-      : room.mode === "ai"
-        ? { phase: "night", automaticStage: "night_actions", guidedStage: null, votingClosed: false }
-        : { phase: "night", guidedStage: null, votingClosed: false };
-    transaction.update(roomRef(code), { ...update, ...(lastAction ? { lastAction } : {}) });
-    return { eliminatedName, winner, tied: !result.eliminatedPlayerId };
+    for (const vote of cast) transaction.delete(voteRef(code, vote.voterId));
+    const winner = winnerOf(runtime.map((player) => (player.id === out?.id ? { ...player, status: "dead" as const } : player)));
+    transaction.update(roomRef(code), {
+      ...(winner ? { phase: "finished", winner, votingClosed: true } : { phase: "night", votingClosed: false }),
+      guidedStage: null,
+      announcement: { round: room.round, text: voteMessage({ valid: result.valid, votes: cast.length, skips: skipped, eliminated: out?.name }) },
+      ...(out ? { lastAction: { actionId, type: "death", targetId: out.id, targetName: out.name, round: room.round } } : {}),
+    });
   });
-  if (!resolution) throw new Error("A votação precisa de pelo menos 3 votos válidos. Ela foi reaberta.");
-  return resolution;
 }
 
-/** Modo IA: quem criou a sala entra como jogador e o servidor sorteia as cartas. */
 export function requestAiStart(
   code: string,
   master: { id: string; name: string },
