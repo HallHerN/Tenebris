@@ -241,21 +241,12 @@ async function shopContext(transaction: Transaction, code: string, uid: string) 
 export async function purchaseRoomItem(code: string, uid: string): Promise<void> {
   await runTransaction(db(), async (transaction) => {
     const current = await shopContext(transaction, code, uid);
-    if (current.item) throw new Error("Você já possui um item. Devolva-o antes de comprar outro.");
+    // Comprando outro, o item anterior volta para a pilha, sem reembolso (livro, 4.4).
     const item = drawItem(current.room.enabledItems ?? []);
     if (!item) throw new Error("Nenhum item disponível nesta partida.");
     if ((current.player.coins ?? 0) < 3) throw new Error("Você precisa de 3 moedas para comprar.");
     transaction.update(playerRef(code, uid), { coins: current.player.coins - 3 });
     transaction.update(inventoryRef(code, uid), { item });
-  });
-}
-
-export async function returnRoomItem(code: string, uid: string): Promise<void> {
-  await runTransaction(db(), async (transaction) => {
-    const current = await shopContext(transaction, code, uid);
-    if (!current.item) throw new Error("Você não possui item para devolver.");
-    transaction.update(playerRef(code, uid), { coins: Math.min(5, (current.player.coins ?? 0) + 3) });
-    transaction.update(inventoryRef(code, uid), { item: null });
   });
 }
 

@@ -3,7 +3,7 @@ import TargetPicker from "./TargetPicker";
 import { canTarget, type UseKind } from "../domain/items";
 import type { RoomPlayer } from "../services/rooms";
 
-const TEXT: Record<Exclude<UseKind, "release">, { ask: string; button: string }> = {
+const TEXT: Record<Exclude<UseKind, "release" | "transfer">, { ask: string; button: string }> = {
   scythe: { ask: "Quem a Foice vai matar?", button: "Usar a Foice" },
   harp: { ask: "Quem você quer reviver?", button: "Tocar a Harpa" },
   handcuffs: { ask: "Quem você quer algemar?", button: "Algemar" },
@@ -11,7 +11,7 @@ const TEXT: Record<Exclude<UseKind, "release">, { ask: string; button: string }>
 };
 
 export default function UseItem({ item, me, players, busy, onUse }: {
-  item: Exclude<UseKind, "release">; me: RoomPlayer; players: RoomPlayer[]; busy: boolean;
+  item: Exclude<UseKind, "release" | "transfer">; me: RoomPlayer; players: RoomPlayer[]; busy: boolean;
   onUse: (targetId: string) => void;
 }) {
   const [target, setTarget] = useState("");

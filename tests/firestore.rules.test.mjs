@@ -378,3 +378,31 @@ for (const mode of ["guided", "ai"]) {
     await assertSucceeds(reset(master));
   });
 }
+
+test("trocar de item cobra 3 moedas; devolver com reembolso não é mais aceito", async () => {
+  await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
+  await give("p2", { item: "harp" });
+  const db = testEnv.authenticatedContext("p2").firestore();
+  const change = (item, coins) => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, inventoryPath("p2")), { item });
+    batch.update(doc(db, playerPath("p2")), { coins });
+    return batch.commit();
+  };
+  await assertFails(change(null, 5));
+  await assertSucceeds(change("scythe", 0));
+});
+
+test("pedido de transferência não passa do saldo, e o Mestre guia a aplica", async () => {
+  await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
+  const player = testEnv.authenticatedContext("p2").firestore();
+  const request = { round: 1, item: "transfer", targetId: "p3", amount: 4 };
+  await assertFails(setDoc(doc(player, usePath("p2")), request));
+  await assertSucceeds(setDoc(doc(player, usePath("p2")), { ...request, amount: 2 }));
+  const master = testEnv.authenticatedContext("master").firestore();
+  await assertSucceeds(runTransaction(master, async (transaction) => {
+    transaction.set(doc(master, playerPath("p2")), { coins: 1 }, { merge: true });
+    transaction.set(doc(master, playerPath("p3")), { coins: 5 }, { merge: true });
+    transaction.delete(doc(master, usePath("p2")));
+  }));
+});

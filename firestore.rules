@@ -109,13 +109,16 @@ service cloud.firestore {
           && (request.auth.uid == uid || (room().masterId == request.auth.uid && isGuided()));
         allow create, update: if request.auth != null && request.auth.uid == uid
           && isShopping()
-          && request.resource.data.keys().hasOnly(['round', 'item', 'targetId'])
+          && request.resource.data.keys().hasOnly(['round', 'item', 'targetId', 'amount'])
           && request.resource.data.round == room().round
           && request.resource.data.targetId is string
           && me().status == 'alive'
           && (me().handcuffed == false
             || (request.resource.data.targetId == uid && request.resource.data.item in ['key', 'release']))
           && ((request.resource.data.item == 'release' && me().coins >= 4)
+            || (request.resource.data.item == 'transfer' && request.resource.data.targetId != uid
+              && request.resource.data.amount is int && request.resource.data.amount >= 1
+              && me().coins >= request.resource.data.amount)
             || (request.resource.data.item in ['scythe', 'harp', 'handcuffs', 'key']
               && held().item == request.resource.data.item
               && held().get('usedRound', -1) != room().round));
@@ -168,18 +171,14 @@ service cloud.firestore {
             || request.resource.data.item in room().enabledItems
             || request.resource.data.item == 'handcuffs');
 
-        // Compra ou devolução, sempre junto com o débito ou crédito das moedas.
+        // Compra (ou troca) de item, sempre junto com o débito das moedas.
         allow update: if request.auth != null
           && request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item'])
           && player().status == 'alive' && player().handcuffed == false
           && canShop(player())
-          && ((resource.data.item == null
-              && request.resource.data.item in room().enabledItems
-              && playerAfter().coins == player().coins - 3)
-            || (resource.data.item != null
-              && request.resource.data.item == null
-              && playerAfter().coins == (player().coins >= 2 ? 5 : player().coins + 3)));
+          && request.resource.data.item in room().enabledItems
+          && playerAfter().coins == player().coins - 3;
       }
 
       // Chamadas da noite: só o Mestre e o jogador chamado enxergam.
@@ -263,15 +262,8 @@ service cloud.firestore {
             && (
               (canShop(resource.data)
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
-                && itemBefore() == null
                 && itemAfter() != null
                 && request.resource.data.coins == resource.data.coins - 3)
-              ||
-              (canShop(resource.data)
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
-                && itemBefore() != null
-                && itemAfter() == null
-                && request.resource.data.coins == (resource.data.coins >= 2 ? 5 : resource.data.coins + 3))
               ||
               // Quem acabou de reviver rola o D4 na própria noite.
               (room().phase == 'night' && resource.data.get('revivedRound', -1) == room().round
@@ -312,7 +304,7 @@ service cloud.firestore {
             && request.resource.data.status in ['alive', 'dead']
             && request.resource.data.handcuffed is bool
             && request.resource.data.coins >= 0
-            && request.resource.data.coins <= resource.data.coins)
+            && request.resource.data.coins <= 5)
           ||
           // Votação anulada: o Mestre devolve a moeda e apaga o voto.
           (request.auth.uid == room().masterId && isGuided()

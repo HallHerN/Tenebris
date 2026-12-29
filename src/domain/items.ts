@@ -2,8 +2,8 @@ import { winnerOf, type NightPlayer, type Winner } from "./night";
 import type { GameItem } from "./game";
 
 /** O que um jogador pede durante o dia: usar o item ou pagar para tirar uma algema. */
-export type UseKind = "scythe" | "harp" | "handcuffs" | "key" | "release";
-export interface UseRequest { id: string; round: number; item: UseKind; targetId: string; }
+export type UseKind = "scythe" | "harp" | "handcuffs" | "key" | "release" | "transfer";
+export interface UseRequest { id: string; round: number; item: UseKind; targetId: string; amount?: number; }
 export const RELEASE_COST = 4;
 export const USABLE_ITEMS: GameItem[] = ["scythe", "harp", "handcuffs", "key"];
 
@@ -22,6 +22,7 @@ export function canTarget(kind: UseKind, user: { id: string }, target: { id: str
   if (kind === "harp") return target.status === "dead";
   if (target.status !== "alive") return false;
   if (kind === "release") return target.handcuffed;
+  if (kind === "transfer") return target.id !== user.id;
   if (kind === "key") return target.handcuffed || target.id !== user.id;
   if (kind === "handcuffs") return target.id !== user.id && !target.handcuffed;
   return target.id !== user.id;
@@ -46,6 +47,15 @@ export function planUse(input: {
     writes.push({ group: "players", id: user.id, data: { coins: user.coins - RELEASE_COST } });
     writes.push({ group: "players", id: target.id, data: { handcuffed: false } });
     plan.announcement = `${target.name} foi libertado da algema.`;
+    return plan;
+  }
+
+  if (kind === "transfer") {
+    // Sem passar de 5 moedas em quem recebe (livro, 4.3). Ninguém é avisado: o saldo é público.
+    const amount = request.amount ?? 0;
+    if (!Number.isInteger(amount) || amount < 1 || amount > user.coins || target.coins + amount > 5) return null;
+    writes.push({ group: "players", id: user.id, data: { coins: user.coins - amount } });
+    writes.push({ group: "players", id: target.id, data: { coins: target.coins + amount } });
     return plan;
   }
 

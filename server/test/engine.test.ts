@@ -184,3 +184,17 @@ test("no Mestre IA, a Foice usada de dia mata e o pedido é apagado", async () =
   assert.equal((await room.collection("uses").get()).size, 0);
   assert.match((await get("")).announcement.text, /Foice/);
 });
+
+test("no Mestre IA, moedas passam de um jogador a outro sem ultrapassar 5", async () => {
+  await advance();
+  await room.update({ round: 2, phase: "day", automaticStage: "shopping", stageEndsAt: now + 300_000 });
+  await room.collection("players").doc("p1").update({ coins: 3 });
+  await room.collection("players").doc("p2").update({ coins: 4 });
+  await room.collection("uses").doc("p1").set({ round: 2, item: "transfer", targetId: "p2", amount: 1 });
+  await advance();
+  assert.equal((await get("/players/p1")).coins, 2);
+  assert.equal((await get("/players/p2")).coins, 5);
+  await room.collection("uses").doc("p1").set({ round: 2, item: "transfer", targetId: "p2", amount: 1 });
+  await advance();
+  assert.equal((await get("/players/p1")).coins, 2);
+});

@@ -188,7 +188,7 @@ function discussion(tx: Transaction, { room, players, inventory, votes, skips }:
   const allSkipped = able.length > 0 && able.every((player) => skips.has(player.id));
   if (room.round === 1) {
     const canBuy = room.enabledItems?.length && players.some((player) => player.status === "alive" && !player.handcuffed
-      && (player.coins ?? 0) >= 3 && !inventory[player.id]?.item);
+      && (player.coins ?? 0) >= 3);
     // Quem tem item usável ainda pode querer usá-lo antes da noite.
     const canUse = able.some((player) => USABLE_ITEMS.includes(inventory[player.id]?.item) && inventory[player.id]?.item !== "harp");
     if ((canBuy || canUse) && !allSkipped && now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };

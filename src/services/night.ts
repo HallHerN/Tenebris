@@ -93,8 +93,12 @@ export const resolveDawn = (code: string) => withTable(code, (transaction, table
 });
 
 /** Pedido de uso de item: quem aplica é o aparelho do Mestre (guia) ou o servidor (IA). */
-export const submitUse = (code: string, uid: string, round: number, item: UseKind, targetId: string) =>
-  setDoc(ref(code, "uses", uid), { round, item, targetId });
+export const submitUse = (code: string, uid: string, round: number, item: UseKind, targetId: string, amount?: number) =>
+  setDoc(ref(code, "uses", uid), { round, item, targetId, ...(amount ? { amount } : {}) });
+
+/** O jogador acompanha só o próprio pedido, para não mandar outro antes da hora. */
+export const watchMyUse = (code: string, uid: string, onData: (pending: boolean) => void, onError: Fail) =>
+  onSnapshot(ref(code, "uses", uid), (snapshot) => onData(snapshot.exists()), onError);
 
 export const watchUses = (code: string, onData: (uses: Record<string, Omit<UseRequest, "id">>) => void, onError: Fail) =>
   watchOwnOrAll<Omit<UseRequest, "id">>(code, "uses", null, onData, onError);

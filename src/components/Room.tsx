@@ -18,11 +18,11 @@ import { useKeepMasterAwake } from "../services/aiMaster";
 import NightMaster from "./NightMaster";
 import { isVillain } from "../domain/night";
 import {
-  applySwap, applyUse, callPlayers, submitUse, watchUses, resolveDawn, skipTurn, submitSkip, submitTurn, watchSkips, watchEvilTeam, watchInventory, watchTurns,
+  applySwap, applyUse, callPlayers, submitUse, watchMyUse, watchUses, resolveDawn, skipTurn, submitSkip, submitTurn, watchSkips, watchEvilTeam, watchInventory, watchTurns,
   type Inventory, type Skip, type TeamMember, type Turn,
 } from "../services/night";
 import {
-  castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, returnRoomItem, rollRoomDice,
+  castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, rollRoomDice,
   roomErrorMessage, setGuidedProgress, setPhase, startGame, watchAllRoles, watchMyRole, watchPlayers,
   watchRoom, watchRoomVotes, requestAiStart, resetRoom, type RoomInfo, type RoomPlayer, type RoomVote,
 } from "../services/rooms";
@@ -168,6 +168,12 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const pendingUse = Object.keys(uses)[0];
   useEffect(() => { if (pendingUse) run(() => applyUse(code, pendingUse)); }, [pendingUse]);
 
+  const [myUsePending, setMyUsePending] = useState(false);
+  useEffect(() => {
+    if (!started || (isAdmin && mode === "guided")) return;
+    return watchMyUse(code, user.uid, setMyUsePending, (reason) => setError(roomErrorMessage(reason)));
+  }, [code, started, isAdmin, mode]);
+
   const [tab, setTab] = useState<"now" | "cards" | "village">("now");
   // Ponto na aba Cartas quando a sua carta ou o seu item mudam.
   const cardsKey = `${roles[user.uid] ?? ""}|${inventory[user.uid]?.item ?? ""}`;
@@ -251,9 +257,9 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const view = !started ? "lobby" : tab === "cards" && !hasCards ? "now" : tab;
   const usable = myItem === "scythe" || myItem === "harp" || myItem === "handcuffs" || myItem === "key" ? myItem : null;
   const useStage = shoppingOpen && me && me.status === "alive";
-  const use = (kind: UseKind, targetId: string) => run(async () => {
-    await submitUse(code, user.uid, room.round, kind, targetId);
-    setNotice("Pedido enviado.");
+  const use = (kind: UseKind, targetId: string, amount?: number) => run(async () => {
+    await submitUse(code, user.uid, room.round, kind, targetId, amount);
+    if (kind !== "transfer") setNotice("Pedido enviado.");
   });
   const icon = room.phase === "night" ? "☾" : started ? "☀" : "✦";
 
@@ -348,17 +354,15 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {shoppingOpen && me && (
         <section className="game-action-section">
           <h3>Loja da partida</h3>
-          <p className="setup-hint">{room.round === 1 ? "1ª rodada: só compras, sem discussão." : "Compras e discussão acontecem ao mesmo tempo."} Cada compra custa 3 moedas e sorteia um item; você só carrega um por vez.</p>
-          {myItem ? (
-            <button className="secondary-button wide-button" type="button" disabled={busy || me.status !== "alive" || me.handcuffed}
-              onClick={() => run(() => returnRoomItem(code, user.uid))}>Devolver item (+3 moedas)</button>
-          ) : room.enabledItems?.length ? (
+          <p className="setup-hint">{room.round === 1 ? "1ª rodada: só compras, sem discussão." : "Compras e discussão acontecem ao mesmo tempo."} Cada compra custa 3 moedas e sorteia um item; você só carrega um por vez. Para dar moedas, use a aba Vila.</p>
+          {room.enabledItems?.length ? (
             <button className="primary-button wide-button" type="button"
               disabled={busy || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3}
-              onClick={() => run(() => purchaseRoomItem(code, user.uid))}>Comprar item sorteado (3 moedas)</button>
+              onClick={() => run(() => purchaseRoomItem(code, user.uid))}>{myItem ? "Trocar de item" : "Comprar item sorteado"} (3 moedas)</button>
           ) : (
             <p className="setup-hint">Nenhum item foi habilitado para esta partida.</p>
           )}
+          {myItem && <p className="setup-hint">Ao trocar, o item atual volta para a pilha e as moedas não são devolvidas.</p>}
           {me && me.status === "alive" && !me.handcuffed && (
             <button className="secondary-button wide-button" type="button" disabled={busy || hasSkipped(user.uid)}
               onClick={() => run(() => submitSkip(code, user.uid, room.round, stage!))}>
@@ -446,6 +450,10 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
                   isAdmin && mode !== "ai" && roles[player.id] ? ROLE_LABELS[roles[player.id]] : "",
                   isAdmin && mode !== "ai" && inventory[player.id]?.item ? ITEM_LABELS[inventory[player.id].item!] : ""].filter(Boolean).join(", ")}
               </span>
+              {useStage && !me!.handcuffed && player.id !== user.uid && player.status === "alive" && (
+                <button type="button" className="call-button" disabled={busy || myUsePending || (me!.coins ?? 0) < 1 || (player.coins ?? 0) >= 5}
+                  onClick={() => use("transfer", player.id, 1)}>Dar 1 moeda</button>
+              )}
               {useStage && player.handcuffed && (
                 <button type="button" className="call-button" disabled={busy || (me!.coins ?? 0) < RELEASE_COST}
                   onClick={() => use("release", player.id)}>Libertar ({RELEASE_COST} moedas)</button>
