@@ -3,17 +3,19 @@ import { PLAYABLE_ROLES, type RoleCounts } from "../domain/deck";
 import { GAME_ITEMS, ITEM_LABELS, ROLE_LABELS, type GameItem, type GameMode } from "../domain/game";
 import { DEFAULT_MINUTES } from "./Countdown";
 import { MASTER_URL } from "../services/aiMaster";
+import type { LastSetup } from "../services/lastSetup";
 import { validateGameSetup } from "../domain/validateSetup";
 
-export default function Setup({ playerCount, busy, onStart }: {
+export default function Setup({ playerCount, busy, initial, onStart }: {
   playerCount: number;
   busy: boolean;
+  initial?: LastSetup | null;
   onStart: (counts: RoleCounts, mode: GameMode, enabledItems: GameItem[], discussionMinutes: number) => void;
 }) {
-  const [counts, setCounts] = useState<RoleCounts>({});
-  const [minutes, setMinutes] = useState(DEFAULT_MINUTES);
-  const [mode, setMode] = useState<GameMode>("guided");
-  const [enabledItems, setEnabledItems] = useState<GameItem[]>(() => GAME_ITEMS.filter((item) => item !== "handcuff_release"));
+  const [counts, setCounts] = useState<RoleCounts>(initial?.counts ?? {});
+  const [minutes, setMinutes] = useState(initial?.minutes ?? DEFAULT_MINUTES);
+  const [mode, setMode] = useState<GameMode>(initial?.mode ?? "guided");
+  const [enabledItems, setEnabledItems] = useState<GameItem[]>(() => initial?.enabledItems ?? GAME_ITEMS.filter((item) => item !== "handcuff_release"));
   const effectivePlayerCount = playerCount + (mode === "ai" ? 1 : 0);
   const total = PLAYABLE_ROLES.reduce((sum, role) => sum + (counts[role] ?? 0), 0);
   const check = useMemo(() => validateGameSetup({

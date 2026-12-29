@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { deleteField, doc, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import {
   assertFails,
   assertSucceeds,
@@ -355,3 +355,26 @@ test("o Mestre guia aplica a Chave durante o dia", async () => {
   }));
   await assertSucceeds(updateDoc(doc(master, playerPath("p3")), { handcuffed: false }));
 });
+
+for (const mode of ["guided", "ai"]) {
+  test(`admin reinicia a sala encerrada (${mode}), e só depois do fim`, async () => {
+    await seedRoom({ phase: "day", mode, winner: "heroes" });
+    const master = testEnv.authenticatedContext("master").firestore();
+    const player = testEnv.authenticatedContext("p2").firestore();
+    const reset = (db) => {
+      const batch = writeBatch(db);
+      for (const uid of ["master", "p1", "p2", "p3"]) {
+        for (const group of ["roles", "inventory", "turns", "votes", "skips", "uses"]) batch.delete(doc(db, `${roomPath}/${group}/${uid}`));
+      }
+      batch.delete(doc(db, `${roomPath}/team/evil`));
+      for (const uid of ["p1", "p2", "p3"]) batch.update(doc(db, playerPath(uid)), { coins: 0, status: "alive", handcuffed: false, diceRound: deleteField() });
+      batch.delete(doc(db, playerPath("master")));
+      batch.update(doc(db, roomPath), { phase: "lobby", round: 0, createdAt: serverTimestamp(), mode: deleteField(), winner: deleteField(), guidedStage: deleteField() });
+      return batch.commit();
+    };
+    await assertFails(reset(master));
+    await testEnv.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), roomPath), { phase: "finished" }));
+    await assertFails(reset(player));
+    await assertSucceeds(reset(master));
+  });
+}

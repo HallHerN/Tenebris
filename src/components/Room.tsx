@@ -10,6 +10,7 @@ import Countdown, { DEFAULT_MINUTES } from "./Countdown";
 import NightTurn from "./NightTurn";
 import TargetPicker from "./TargetPicker";
 import UseItem from "./UseItem";
+import { readSetup, saveSetup, type LastSetup } from "../services/lastSetup";
 import { RELEASE_COST, type UseKind } from "../domain/items";
 import WinnerBanner from "./WinnerBanner";
 import { DISCUSSION_SKIPPED } from "../domain/voting";
@@ -23,7 +24,7 @@ import {
 import {
   castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, returnRoomItem, rollRoomDice,
   roomErrorMessage, setGuidedProgress, setPhase, startGame, watchAllRoles, watchMyRole, watchPlayers,
-  watchRoom, watchRoomVotes, requestAiStart, type RoomInfo, type RoomPlayer, type RoomVote,
+  watchRoom, watchRoomVotes, requestAiStart, resetRoom, type RoomInfo, type RoomPlayer, type RoomVote,
 } from "../services/rooms";
 
 const PHASE_LABELS: Record<GamePhase, string> = {
@@ -175,6 +176,14 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const myTurnOpen = turns[user.uid]?.state === "open" && turns[user.uid]?.round === room?.round;
   useEffect(() => { setTab("now"); setNotice(""); }, [room?.phase, myTurnOpen]);
 
+  // O admin voltou a sala ao início: nada da partida anterior pode sobrar na tela.
+  useEffect(() => {
+    if (room?.phase !== "lobby") return;
+    setRoles({}); setInventory({}); setTurns({}); setTeam([]); setVotes([]); setSkips({}); setUses({});
+    setSelectedTarget(""); setActiveEffect(null); setSeenCards("|"); setTab("now");
+    lastSeenAction.current = null; autoDone.current = "";
+  }, [room?.phase]);
+
   const completeActiveEffect = useCallback(() => setActiveEffect(null), []);
 
   async function run(action: () => Promise<void>) {
@@ -190,6 +199,33 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       <button className="secondary-button wide-button" type="button" onClick={() => onLeave()}>Voltar</button>
     </div>
   );
+
+  function begin({ counts, mode: selectedMode, enabledItems, minutes }: LastSetup) {
+    if (!room || !players) return Promise.resolve();
+    saveSetup(code, { counts, mode: selectedMode, enabledItems, minutes });
+    if (selectedMode === "ai") {
+      return requestAiStart(code, { id: user.uid, name: room.masterName }, players.some((player) => player.id === user.uid), counts, enabledItems, minutes);
+    }
+    const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
+    return startGame(code, dealRoles(ids, counts), { id: user.uid }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), minutes);
+  }
+
+  const restart = (again: boolean) => run(async () => {
+    if (!room || !players) return;
+    const setup = again ? readSetup(code) : null;
+    // Confere antes de apagar: se o número de jogadores mudou, só volta à sala.
+    const seats = players.filter((player) => player.id !== room.masterId).length + (setup?.mode === "ai" ? 1 : 0);
+    const fits = setup && Object.values(setup.counts).reduce((sum, value) => sum + (value ?? 0), 0) === seats;
+    await resetRoom(code, room.masterId, players.map((player) => player.id));
+    if (!again) return;
+    if (!setup || !fits) { setNotice("Não deu para repetir a configuração. Confira as cartas e inicie."); return; }
+    if (setup.mode === "ai") {
+      await requestAiStart(code, { id: user.uid, name: room.masterName }, false, setup.counts, setup.enabledItems, setup.minutes);
+    } else {
+      const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
+      await startGame(code, dealRoles(ids, setup.counts), { id: user.uid }, setup.enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), setup.minutes);
+    }
+  });
 
   const next = mode === "guided" ? getGuidedNext(room) : undefined;
   const currentRole = roles[user.uid];
@@ -243,6 +279,20 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {error && <p className="feedback" role="alert">{error}</p>}
 
       <div hidden={view !== "now" && view !== "lobby"}>
+      {room.phase === "finished" && (
+        <section className="game-action-section">
+          <h3>Partida encerrada</h3>
+          {isAdmin ? (
+            <>
+              <button type="button" className="primary-button wide-button" disabled={busy} onClick={() => restart(true)}>Jogar de novo</button>
+              <button type="button" className="secondary-button wide-button" disabled={busy} onClick={() => restart(false)}>Voltar à sala de espera</button>
+            </>
+          ) : (
+            <p>Aguarde o admin começar outra ou voltar à sala de espera.</p>
+          )}
+          <button type="button" className="secondary-button wide-button" disabled={busy} onClick={() => onLeave()}>Sair da sala</button>
+        </section>
+      )}
       {view === "lobby" && (
         <div className="lobby-code">
           <p>Código da sala</p>
@@ -416,13 +466,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       </div>
       {isAdmin && room.phase === "lobby" && (
         <Setup playerCount={players.filter((player) => player.id !== room.masterId).length} busy={busy}
-          onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[], discussionMinutes: number) => run(() => {
-            if (selectedMode === "ai") {
-              return requestAiStart(code, { id: user.uid, name: room.masterName }, players.some((player) => player.id === user.uid), counts, enabledItems, discussionMinutes);
-            }
-            const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
-            return startGame(code, dealRoles(ids, counts), { id: user.uid }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), discussionMinutes);
-          })} />
+          initial={readSetup(code)}
+          onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[], minutes: number) => run(() => begin({ counts, mode: selectedMode, enabledItems, minutes }))} />
       )}
 
       </div>

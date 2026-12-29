@@ -1,5 +1,5 @@
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, getFirestore, onSnapshot, orderBy, query,
+  collection, deleteDoc, deleteField, doc, getDoc, getDocs, getFirestore, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Transaction,
 } from "firebase/firestore";
 import { voteMessage } from "../domain/voting";
@@ -105,6 +105,31 @@ export function setPhase(code: string, phase: GamePhase, round: number): Promise
 export function setGuidedProgress(code: string, phase: GamePhase, round: number, guidedStage: GuidedStage, notice?: string): Promise<void> {
   return updateDoc(roomRef(code), { phase, round, guidedStage, ...(notice ? { announcement: { round, text: notice } } : {}), ...(phase === "judgment" ? { votingClosed: false } : {}),
     ...(guidedStage === "shopping_discussion" ? { discussionStartedAt: serverTimestamp() } : {}) });
+}
+
+/** Partida encerrada: apaga as cartas e devolve a mesma sala, com os mesmos jogadores, à espera. */
+export function resetRoom(code: string, masterId: string, playerIds: string[]): Promise<void> {
+  const batch = writeBatch(db());
+  const sub = (group: string, id: string) => doc(db(), "rooms", code, group, id);
+  for (const uid of new Set([...playerIds, masterId])) {
+    for (const group of ["roles", "inventory", "turns", "votes", "skips", "uses"]) batch.delete(sub(group, uid));
+  }
+  batch.delete(sub("team", "evil"));
+  for (const uid of playerIds) {
+    if (uid === masterId) continue;
+    batch.update(playerRef(code, uid), {
+      coins: 0, status: "alive", handcuffed: false,
+      diceRoll: deleteField(), diceRound: deleteField(), revivedRound: deleteField(),
+    });
+  }
+  // No Mestre IA o criador também era jogador; no lobby ele volta a ser só o admin.
+  batch.delete(playerRef(code, masterId));
+  batch.update(roomRef(code), {
+    phase: "lobby", round: 0, createdAt: serverTimestamp(),
+    ...Object.fromEntries(["mode", "automaticStage", "guidedStage", "winner", "announcement", "lastAction",
+      "startRequest", "votingClosed", "discussionStartedAt", "stageEndsAt"].map((field) => [field, deleteField()])),
+  });
+  return batch.commit();
 }
 
 export function startGame(

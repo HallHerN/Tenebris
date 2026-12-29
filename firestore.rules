@@ -34,6 +34,19 @@ service cloud.firestore {
         && request.resource.data.phase == 'lobby'
         && request.resource.data.round == 0;
 
+      // Partida encerrada: o admin devolve a sala à espera, em qualquer modo.
+      allow update: if request.auth != null
+        && resource.data.masterId == request.auth.uid
+        && resource.data.phase == 'finished'
+        && request.resource.data.phase == 'lobby'
+        && request.resource.data.round == 0
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'createdAt', 'mode', 'automaticStage', 'guidedStage', 'winner', 'announcement', 'lastAction', 'startRequest', 'votingClosed', 'discussionStartedAt', 'stageEndsAt'])
+        && !request.resource.data.keys().hasAny(['mode', 'automaticStage', 'guidedStage', 'winner', 'announcement', 'lastAction', 'startRequest', 'stageEndsAt']);
+
+      function canReset() {
+        return request.auth != null && room().masterId == request.auth.uid && room().phase == 'finished';
+      }
+
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction', 'discussionStartedAt', 'winner', 'discussionMinutes', 'announcement', 'startRequest'])
@@ -65,6 +78,7 @@ service cloud.firestore {
         ));
 
       match /roles/{uid} {
+        allow delete: if canReset();
         allow read: if request.auth != null
           && (request.auth.uid == uid
             || (room().mode != 'ai' && room().masterId == request.auth.uid));
@@ -84,6 +98,7 @@ service cloud.firestore {
 
       // Pedido de uso de item (ou de pagar a algema). Quem aplica é o Mestre/servidor.
       match /uses/{uid} {
+        allow delete: if canReset();
         function me() {
           return get(/databases/$(database)/documents/rooms/$(code)/players/$(uid)).data;
         }
@@ -110,6 +125,7 @@ service cloud.firestore {
       // Inventário privado: cada um vê o seu; o Mestre guia vê todos.
       // Pedidos para pular a discussão ou a votação.
       match /skips/{uid} {
+        allow delete: if canReset();
         allow read: if request.auth != null
           && (room().masterId == request.auth.uid
             || exists(/databases/$(database)/documents/rooms/$(code)/players/$(request.auth.uid)));
@@ -123,6 +139,7 @@ service cloud.firestore {
       }
 
       match /inventory/{uid} {
+        allow delete: if canReset();
         function player() {
           return get(/databases/$(database)/documents/rooms/$(code)/players/$(uid)).data;
         }
@@ -167,6 +184,7 @@ service cloud.firestore {
 
       // Chamadas da noite: só o Mestre e o jogador chamado enxergam.
       match /turns/{uid} {
+        allow delete: if canReset();
         allow read: if request.auth != null
           && (request.auth.uid == uid || (room().masterId == request.auth.uid && isGuided()));
 
@@ -186,6 +204,7 @@ service cloud.firestore {
 
       // Diabo e Adorador se reconhecem.
       match /team/{doc} {
+        allow delete: if canReset();
         allow read: if request.auth != null
           && ((room().masterId == request.auth.uid && isGuided())
             || get(/databases/$(database)/documents/rooms/$(code)/roles/$(request.auth.uid)).data.role in ['devil', 'worshipper']);
@@ -226,6 +245,13 @@ service cloud.firestore {
           && request.resource.data.name.size() <= 24
           && request.resource.data.coins == 0
           && request.resource.data.status == 'alive'
+          && request.resource.data.handcuffed == false;
+
+        // Sala reiniciada: cada um volta vivo, sem moedas e sem marcas da partida.
+        allow update: if canReset()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed', 'diceRoll', 'diceRound', 'revivedRound'])
+          && request.resource.data.status == 'alive'
+          && request.resource.data.coins == 0
           && request.resource.data.handcuffed == false;
 
         // O jogador só altera o próprio saldo em uma compra, devolução ou voto
@@ -317,6 +343,7 @@ service cloud.firestore {
       }
 
       match /votes/{uid} {
+        allow delete: if canReset();
         function voterPath() {
           return /databases/$(database)/documents/rooms/$(code)/players/$(uid);
         }
