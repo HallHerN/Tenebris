@@ -318,3 +318,40 @@ test("a troca do Coringa, como o Mestre guia grava, passa nas regras", async () 
     transaction.set(doc(master, `${roomPath}/team/evil`), { members: [] });
   }));
 });
+
+const usePath = (uid) => `${roomPath}/uses/${uid}`;
+const day = { phase: "day", guidedStage: "shopping_discussion" };
+const give = (uid, data) => testEnv.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), inventoryPath(uid)), data));
+
+test("só quem tem o item pede para usá-lo, de dia", async () => {
+  await seedRoom(day);
+  await give("p2", { item: "scythe" });
+  const owner = testEnv.authenticatedContext("p2").firestore();
+  const other = testEnv.authenticatedContext("p3").firestore();
+  const request = { round: 1, item: "scythe", targetId: "p1" };
+  await assertFails(setDoc(doc(other, usePath("p3")), request));
+  await assertFails(setDoc(doc(other, usePath("p2")), request));
+  await assertSucceeds(setDoc(doc(owner, usePath("p2")), request));
+  await give("p2", { item: "scythe", usedRound: 1 });
+  await assertFails(setDoc(doc(owner, usePath("p2")), request));
+});
+
+test("algemado só pede para libertar a si mesmo", async () => {
+  await seedRoom(day);
+  await testEnv.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), playerPath("p2")), { handcuffed: true, coins: 4 }));
+  const player = testEnv.authenticatedContext("p2").firestore();
+  await assertFails(setDoc(doc(player, usePath("p2")), { round: 1, item: "release", targetId: "p3" }));
+  await assertSucceeds(setDoc(doc(player, usePath("p2")), { round: 1, item: "release", targetId: "p2" }));
+});
+
+test("o Mestre guia aplica a Chave durante o dia", async () => {
+  await seedRoom({ ...day, enabledItems: ["key"] });
+  await give("p2", { item: "key" });
+  const master = testEnv.authenticatedContext("master").firestore();
+  await assertSucceeds(runTransaction(master, async (transaction) => {
+    transaction.set(doc(master, inventoryPath("p2")), { item: "handcuffs", usedRound: 1, note: "A Algema é sua." }, { merge: true });
+    transaction.set(doc(master, playerPath("p3")), { handcuffed: true }, { merge: true });
+    transaction.update(doc(master, roomPath), { announcement: { round: 1, text: "p3 foi algemado." } });
+  }));
+  await assertSucceeds(updateDoc(doc(master, playerPath("p3")), { handcuffed: false }));
+});

@@ -8,13 +8,16 @@ import ActionEffect from "./ActionEffect";
 import ItemCard from "./ItemCard";
 import Countdown, { DEFAULT_MINUTES } from "./Countdown";
 import NightTurn from "./NightTurn";
+import TargetPicker from "./TargetPicker";
+import UseItem from "./UseItem";
+import { RELEASE_COST, type UseKind } from "../domain/items";
 import WinnerBanner from "./WinnerBanner";
 import { DISCUSSION_SKIPPED } from "../domain/voting";
 import { useKeepMasterAwake } from "../services/aiMaster";
 import NightMaster from "./NightMaster";
 import { isVillain } from "../domain/night";
 import {
-  applySwap, callPlayers, resolveDawn, skipTurn, submitSkip, submitTurn, watchSkips, watchEvilTeam, watchInventory, watchTurns,
+  applySwap, applyUse, callPlayers, submitUse, watchUses, resolveDawn, skipTurn, submitSkip, submitTurn, watchSkips, watchEvilTeam, watchInventory, watchTurns,
   type Inventory, type Skip, type TeamMember, type Turn,
 } from "../services/night";
 import {
@@ -155,6 +158,23 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     : undefined;
   useEffect(() => { if (pendingSwap) run(() => applySwap(code, pendingSwap)); }, [pendingSwap]);
 
+  // Modo guia: o aparelho do Mestre aplica os itens usados pelos jogadores.
+  const [uses, setUses] = useState<Record<string, unknown>>({});
+  useEffect(() => {
+    if (!started || !isAdmin || mode !== "guided") return;
+    return watchUses(code, setUses, (reason) => setError(roomErrorMessage(reason)));
+  }, [code, started, isAdmin, mode]);
+  const pendingUse = Object.keys(uses)[0];
+  useEffect(() => { if (pendingUse) run(() => applyUse(code, pendingUse)); }, [pendingUse]);
+
+  const [tab, setTab] = useState<"now" | "cards" | "village">("now");
+  // Ponto na aba Cartas quando a sua carta ou o seu item mudam.
+  const cardsKey = `${roles[user.uid] ?? ""}|${inventory[user.uid]?.item ?? ""}`;
+  const [seenCards, setSeenCards] = useState("|");
+  useEffect(() => { if (tab === "cards") setSeenCards(cardsKey); }, [tab, cardsKey]);
+  const myTurnOpen = turns[user.uid]?.state === "open" && turns[user.uid]?.round === room?.round;
+  useEffect(() => { setTab("now"); setNotice(""); }, [room?.phase, myTurnOpen]);
+
   const completeActiveEffect = useCallback(() => setActiveEffect(null), []);
 
   async function run(action: () => Promise<void>) {
@@ -191,40 +211,53 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const canVote = Boolean(me && me.status === "alive" && !me.handcuffed && (me.coins ?? 0) >= 1 && !votes.some((vote) => vote.voterId === user.uid));
   const targets = players.filter((player) => player.id !== user.uid && player.status === "alive");
 
-  return (
-    <div className="access-panel">
-      <ActionEffect action={activeEffect} onComplete={completeActiveEffect} />
-      <h2>SALA</h2>
-      <p className="room-code">{code}</p>
-      <p>{PHASE_LABELS[room.phase]}{room.round > 0 && ` · Rodada ${room.round}`}</p>
-      <p>Modo: {mode === "ai" ? "Mestre IA" : "Mestre Guia"}</p>
-      {room.enabledItems?.length ? <p className="setup-hint">Itens ativos: {room.enabledItems.map((item) => ITEM_LABELS[item]).join(", ")}</p> : null}
-      {mode === "guided" && started && room.phase === "day" && room.guidedStage && (
-        <p className="setup-hint">Etapa da rodada: {room.guidedStage === "day_dice" ? "Rolagem do D4" : "Compras e discussão"}.</p>
-      )}
-      {mode === "ai" && started && room.phase !== "finished" && (
-        <p className="setup-hint">Etapa automática: {STAGE_LABELS[room.automaticStage ?? "night_actions"]}</p>
-      )}
-      <p>Admin: {room.masterName}{isAdmin && " (você)"}</p>
+  const hasCards = started && Boolean(currentRole);
+  const view = !started ? "lobby" : tab === "cards" && !hasCards ? "now" : tab;
+  const usable = myItem === "scythe" || myItem === "harp" || myItem === "handcuffs" || myItem === "key" ? myItem : null;
+  const useStage = shoppingOpen && me && me.status === "alive";
+  const use = (kind: UseKind, targetId: string) => run(async () => {
+    await submitUse(code, user.uid, room.round, kind, targetId);
+    setNotice("Pedido enviado.");
+  });
+  const icon = room.phase === "night" ? "☾" : started ? "☀" : "✦";
 
+  return (
+    <div className="game">
+      <ActionEffect action={activeEffect} onComplete={completeActiveEffect} />
       {room.winner && <WinnerBanner winner={room.winner} />}
 
-      {room.announcement?.round === room.round && <p className="feedback" role="status">{room.announcement.text}</p>}
+      <header className="phase-bar">
+        <span className="phase-icon" aria-hidden="true">{icon}</span>
+        <div>
+          <h2>{PHASE_LABELS[room.phase]}</h2>
+          <p>{room.round > 0 ? `Rodada ${room.round}` : `Sala ${code}`}{mode === "ai" && started && room.phase !== "finished" && `, ${STAGE_LABELS[room.automaticStage ?? "night_actions"].toLowerCase()}`}</p>
+        </div>
+        {me && started && <p className="purse"><b>{me.coins ?? 0}</b> moedas</p>}
+      </header>
 
+      <div className="game-body">
+      {room.announcement?.round === room.round && <p className="announcement" role="status">{room.announcement.text}</p>}
+      {me?.status === "dead" && <p className="announcement">Você está morto. Acompanhe em silêncio.</p>}
+      {me?.handcuffed && <p className="announcement">Você está algemado.</p>}
+      {notice && <p className="feedback" role="status">{notice}</p>}
+      {error && <p className="feedback" role="alert">{error}</p>}
+
+      <div hidden={view !== "now" && view !== "lobby"}>
+      {view === "lobby" && (
+        <div className="lobby-code">
+          <p>Código da sala</p>
+          <p className="room-code">{code}</p>
+          <p className="setup-hint">Admin: {room.masterName}{isAdmin && " (você)"}</p>
+        </div>
+      )}
       {room.phase === "lobby" && room.startRequest && <p className="feedback" role="status">Chamando o Mestre IA... na primeira vez pode levar cerca de 1 minuto.</p>}
-      {mode === "ai" && night && room.phase !== "finished" && myTurn?.state !== "open" && <p className="setup-hint">A vila dorme. Aguarde a sua vez.</p>}
+      {mode === "ai" && night && room.phase !== "finished" && myTurn?.state !== "open" && <p className="waiting">A vila dorme. Aguarde a sua vez.</p>}
       {mode === "ai" && night && myTurn?.state === "open" && myTurn.deadline && <Countdown startedAt={myTurn.deadline - 120_000} minutes={2} label="Sua vez" />}
       {mode === "ai" && (room.automaticStage === "day_dice" || room.automaticStage === "voting") && room.stageEndsAt && (
         <Countdown startedAt={room.stageEndsAt - 120_000} minutes={2} label={room.automaticStage === "voting" ? "Tempo de votação" : "Tempo para rolar o dado"} />
       )}
 
       {mode === "ai" && room.round === 1 && room.automaticStage === "shopping" && room.stageEndsAt && <Countdown startedAt={room.stageEndsAt - 120_000} minutes={2} label="Tempo de compras" />}
-
-      <div className={started && myItem && currentRole ? "my-cards" : undefined}>
-      {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []} />}
-
-      {started && myItem && <ItemCard key={myItem} item={myItem} />}
-      </div>
 
       {(mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion") && room.round > 1 && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
 
@@ -239,32 +272,6 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
         <NightMaster players={players} roles={roles} turns={turns} round={room.round} busy={busy}
           onCall={(acting, companions) => run(() => callPlayers(code, room.round, roles, acting, companions))}
           onSkip={(uid) => run(() => skipTurn(code, uid, room.round))} />
-      )}
-
-      <ul className="player-list" aria-label="Jogadores">
-        {players.map((player) => (
-          <li key={player.id}>
-            <span>{player.name}{player.id === user.uid && " (você)"}{player.status === "dead" ? " · Morto" : ""}{player.handcuffed ? " · Algemado" : ""}</span>
-            <span className="role-tag">{player.coins ?? 0} moedas</span>
-            {isAdmin && mode !== "ai" && inventory[player.id]?.item && <span className="role-tag">{ITEM_LABELS[inventory[player.id].item!]}</span>}
-            {isAdmin && mode !== "ai" && roles[player.id] && <span className="role-tag">{ROLE_LABELS[roles[player.id]]}</span>}
-            {isAdmin && room.phase === "lobby" && player.id !== room.masterId && (
-              <button type="button" className="link-button" disabled={busy} onClick={() => run(() => removePlayer(code, player.id))}>Remover</button>
-            )}
-          </li>
-        ))}
-        {players.length === 0 && <li>Aguardando jogadores...</li>}
-      </ul>
-
-      {isAdmin && room.phase === "lobby" && (
-        <Setup playerCount={players.filter((player) => player.id !== room.masterId).length} busy={busy}
-          onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[], discussionMinutes: number) => run(() => {
-            if (selectedMode === "ai") {
-              return requestAiStart(code, { id: user.uid, name: room.masterName }, players.some((player) => player.id === user.uid), counts, enabledItems, discussionMinutes);
-            }
-            const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
-            return startGame(code, dealRoles(ids, counts), { id: user.uid }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), discussionMinutes);
-          })} />
       )}
 
       {started && me && (mode === "ai" ? room.automaticStage === "day_dice" : room.phase === "day" && room.guidedStage === "day_dice") && (
@@ -318,11 +325,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           <p className="vote-count">{votes.length} voto(s) registrado(s)</p>
           {me?.status === "alive" && !me.handcuffed && (
             <div className="vote-controls">
-              <label htmlFor="vote-target">Escolha quem deseja eliminar</label>
-              <select id="vote-target" value={selectedTarget} onChange={(event) => setSelectedTarget(event.target.value)}>
-                <option value="">Selecione um jogador</option>
-                {targets.map((target) => <option key={target.id} value={target.id}>{target.name}</option>)}
-              </select>
+              <TargetPicker label="Quem você quer eliminar?" players={targets} value={selectedTarget} onChange={setSelectedTarget} />
               <button className="primary-button wide-button" type="button" disabled={busy || !canVote || !selectedTarget || hasSkipped(user.uid)}
                 onClick={() => run(() => castRoomVote(code, user.uid, selectedTarget))}>
                 {votes.some((vote) => vote.voterId === user.uid) ? "Voto registrado" : "Confirmar voto (1 moeda)"}
@@ -363,12 +366,78 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           Encerrar partida
         </button>
       )}
+      </div>
+
+      <div hidden={view !== "cards"}>
+        {inventory[user.uid]?.note && <p className="announcement">{inventory[user.uid].note}</p>}
+        <div className="my-cards">
+          {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []} />}
+          {started && myItem && (
+            <ItemCard key={myItem} item={myItem}>
+              {usable && useStage && inventory[user.uid]?.usedRound !== room.round && (
+                <UseItem item={usable} me={me!} players={players} busy={busy} onUse={(targetId) => use(usable, targetId)} />
+              )}
+              {usable && !useStage && <p className="setup-hint">Os itens são usados durante o dia.</p>}
+              {usable && inventory[user.uid]?.usedRound === room.round && <p className="setup-hint">Você já usou um item nesta rodada.</p>}
+            </ItemCard>
+          )}
+        </div>
+      </div>
+
+      <div hidden={view !== "village" && view !== "lobby"}>
+        <h3 className="list-title">Jogadores ({players.length})</h3>
+        <ul className="villagers" aria-label="Jogadores">
+          {players.map((player) => (
+            <li key={player.id} className={player.status === "dead" ? "is-dead" : ""}>
+              <strong>{player.name}{player.id === user.uid && " (você)"}</strong>
+              {started && <span className="coins">{player.coins ?? 0} moedas</span>}
+              <span className="details">
+                {[player.status === "dead" ? "Morto" : "", player.handcuffed ? "Algemado" : "",
+                  isAdmin && mode !== "ai" && roles[player.id] ? ROLE_LABELS[roles[player.id]] : "",
+                  isAdmin && mode !== "ai" && inventory[player.id]?.item ? ITEM_LABELS[inventory[player.id].item!] : ""].filter(Boolean).join(", ")}
+              </span>
+              {useStage && player.handcuffed && (
+                <button type="button" className="call-button" disabled={busy || (me!.coins ?? 0) < RELEASE_COST}
+                  onClick={() => use("release", player.id)}>Libertar ({RELEASE_COST} moedas)</button>
+              )}
+              {isAdmin && room.phase === "lobby" && player.id !== room.masterId && (
+                <button type="button" className="link-button" disabled={busy} onClick={() => run(() => removePlayer(code, player.id))}>Remover</button>
+              )}
+            </li>
+          ))}
+          {players.length === 0 && <li>Aguardando jogadores...</li>}
+        </ul>
+        {room.enabledItems?.length && started ? <p className="setup-hint">Itens na partida: {room.enabledItems.map((item) => ITEM_LABELS[item]).join(", ")}</p> : null}
+        {started && <p className="setup-hint">Sala {code}. Mestre: {mode === "ai" ? "IA" : room.masterName}.</p>}
       <button className="secondary-button wide-button" type="button" disabled={busy}
         onClick={() => (isAdmin || room.phase !== "lobby" ? onLeave() : run(async () => { await removePlayer(code, user.uid); onLeave(); }))}>
         Sair da sala
       </button>
-      {notice && <p className="feedback" role="status">{notice}</p>}
-      {error && <p className="feedback" role="alert">{error}</p>}
+      </div>
+      {isAdmin && room.phase === "lobby" && (
+        <Setup playerCount={players.filter((player) => player.id !== room.masterId).length} busy={busy}
+          onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[], discussionMinutes: number) => run(() => {
+            if (selectedMode === "ai") {
+              return requestAiStart(code, { id: user.uid, name: room.masterName }, players.some((player) => player.id === user.uid), counts, enabledItems, discussionMinutes);
+            }
+            const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
+            return startGame(code, dealRoles(ids, counts), { id: user.uid }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), discussionMinutes);
+          })} />
+      )}
+
+      </div>
+
+      {started && (
+        <nav className="tabs" aria-label="Telas da partida">
+          <button type="button" aria-current={view === "now"} onClick={() => setTab("now")}>Agora</button>
+          {hasCards && (
+            <button type="button" aria-current={view === "cards"} onClick={() => setTab("cards")}>
+              Cartas{view !== "cards" && cardsKey !== seenCards && <span className="dot" aria-label="novidade" />}
+            </button>
+          )}
+          <button type="button" aria-current={view === "village"} onClick={() => setTab("village")}>Vila</button>
+        </nav>
+      )}
     </div>
   );
 }

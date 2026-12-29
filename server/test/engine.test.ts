@@ -170,3 +170,17 @@ for (const [card, joker, target] of [["devil", "devil", "peasant"], ["worshipper
     assert.equal((await get("/roles/p2")).role, target);
   });
 }
+
+test("no Mestre IA, a Foice usada de dia mata e o pedido é apagado", async () => {
+  await advance();
+  await room.update({ round: 2, phase: "day", automaticStage: "shopping", stageEndsAt: now + 300_000 });
+  const roles = await Promise.all(ids.map(roleOf));
+  const [user, target] = ids.filter((_, index) => roles[index] !== "devil");
+  await room.collection("inventory").doc(user).set({ item: "scythe" });
+  await room.collection("uses").doc(user).set({ round: 2, item: "scythe", targetId: target });
+  await advance();
+  assert.equal((await get(`/players/${target}`)).status, "dead");
+  assert.equal((await get(`/inventory/${user}`)).item, null);
+  assert.equal((await room.collection("uses").get()).size, 0);
+  assert.match((await get("")).announcement.text, /Foice/);
+});

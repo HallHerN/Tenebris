@@ -3,9 +3,10 @@ import { auth } from "./firebase";
 import { planDawn, planSwap, type NightActionType, type NightPlayer, type NightTurnData } from "../domain/night";
 import type { PlayableRole } from "../domain/deck";
 import type { GameItem } from "../domain/game";
+import { planUse, type UseKind, type UseRequest } from "../domain/items";
 
 export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; role?: PlayableRole; deadline?: number; }
-export interface Inventory { item: GameItem | null; skipUsed?: boolean; reviveUsed?: boolean; }
+export interface Inventory { item: GameItem | null; usedRound?: number; note?: string; skipUsed?: boolean; reviveUsed?: boolean; }
 export interface TeamMember { id: string; name: string; role: PlayableRole; }
 
 const db = () => getFirestore(auth!.app);
@@ -90,3 +91,40 @@ export const resolveDawn = (code: string) => withTable(code, (transaction, table
   for (const change of plan.writes) transaction.update(ref(code, change.group, change.id), change.data);
   transaction.update(doc(db(), "rooms", code), { ...plan.room, guidedStage: plan.winner ? null : "day_dice" });
 });
+
+/** Pedido de uso de item: quem aplica é o aparelho do Mestre (guia) ou o servidor (IA). */
+export const submitUse = (code: string, uid: string, round: number, item: UseKind, targetId: string) =>
+  setDoc(ref(code, "uses", uid), { round, item, targetId });
+
+export const watchUses = (code: string, onData: (uses: Record<string, Omit<UseRequest, "id">>) => void, onError: Fail) =>
+  watchOwnOrAll<Omit<UseRequest, "id">>(code, "uses", null, onData, onError);
+
+export async function applyUse(code: string, userId: string): Promise<void> {
+  const listed = await Promise.all(["players", "roles", "inventory"].map((group) => getDocs(collection(db(), "rooms", code, group))));
+  await runTransaction(db(), async (transaction) => {
+    const room = (await transaction.get(doc(db(), "rooms", code))).data();
+    const request = (await transaction.get(ref(code, "uses", userId))).data() as Omit<UseRequest, "id"> | undefined;
+    const [players, roles, inventory] = await Promise.all(listed.map((snapshot) => Promise.all(snapshot.docs.map((item) => transaction.get(item.ref)))));
+    if (!room || !request) return;
+    const roleOf = Object.fromEntries(roles.filter((item) => item.exists()).map((item) => [item.id, item.data()!.role as PlayableRole]));
+    const plan = room.phase !== "day" ? null : planUse({
+      round: room.round,
+      request: { id: userId, ...request },
+      players: players.filter((item) => item.exists()).map((item) => ({
+        id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roleOf[item.id],
+        status: item.data()!.status === "dead" ? "dead" : "alive",
+        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true,
+      })),
+      inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
+    });
+    transaction.delete(ref(code, "uses", userId));
+    if (!plan) return;
+    for (const change of plan.writes) transaction.set(ref(code, change.group, change.id), change.data, { merge: true });
+    if (!plan.announcement) return;
+    transaction.update(doc(db(), "rooms", code), {
+      announcement: { round: room.round, text: plan.announcement },
+      ...(plan.death ? { lastAction: { actionId: `item-${crypto.randomUUID()}`, type: "death", targetId: plan.death.id, targetName: plan.death.name, round: room.round } } : {}),
+      ...(plan.winner ? { phase: "finished", guidedStage: null, winner: plan.winner } : {}),
+    });
+  });
+}

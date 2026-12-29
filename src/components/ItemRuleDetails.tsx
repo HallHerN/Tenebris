@@ -10,7 +10,7 @@ export default function ItemRuleDetails({ item }: { item: GameItem }) {
         <p className="setup-hint">Regra pendente: {rule.pending} A utilização automática permanece bloqueada.</p>
       )}
       {rule.status === "defined" && (
-        <p className="setup-hint">Regra descrita. A execução automática desta ação ainda está em desenvolvimento.</p>
+        <p className="setup-hint">Use pela própria carta, durante o dia.</p>
       )}
     </div>
   );

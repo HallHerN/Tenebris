@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { PlayableRole } from "../domain/deck";
 import type { NightActionType } from "../domain/night";
+import TargetPicker from "./TargetPicker";
 import type { RoomPlayer } from "../services/rooms";
 
 const PROMPTS: Partial<Record<PlayableRole, { text: string; action: NightActionType; button: string; skip: string }>> = {
@@ -36,11 +37,7 @@ export default function NightTurn({ role, me, players, skipUsed, reviveUsed, bus
         </>
       ) : (
         <>
-          <label htmlFor="night-target">{prompt.text}</label>
-          <select id="night-target" value={target} onChange={(event) => setTarget(event.target.value)}>
-            <option value="">Escolha um jogador</option>
-            {targets.map((player) => <option key={player.id} value={player.id}>{player.name}</option>)}
-          </select>
+          <TargetPicker label={prompt.text} players={targets} value={target} onChange={setTarget} />
           <button className="primary-button wide-button" type="button" disabled={busy || !target} onClick={() => onSubmit(prompt.action, target)}>{prompt.button}</button>
           {!(role === "devil" && skipUsed) && (
             <button className="secondary-button wide-button" type="button" disabled={busy} onClick={() => onSubmit(role === "devil" ? "skip" : "pass", null)}>{prompt.skip}</button>

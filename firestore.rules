@@ -82,6 +82,31 @@ service cloud.firestore {
           && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'mimic', 'peasant'];
       }
 
+      // Pedido de uso de item (ou de pagar a algema). Quem aplica é o Mestre/servidor.
+      match /uses/{uid} {
+        function me() {
+          return get(/databases/$(database)/documents/rooms/$(code)/players/$(uid)).data;
+        }
+        function held() {
+          return get(/databases/$(database)/documents/rooms/$(code)/inventory/$(uid)).data;
+        }
+        allow read: if request.auth != null
+          && (request.auth.uid == uid || (room().masterId == request.auth.uid && isGuided()));
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && isShopping()
+          && request.resource.data.keys().hasOnly(['round', 'item', 'targetId'])
+          && request.resource.data.round == room().round
+          && request.resource.data.targetId is string
+          && me().status == 'alive'
+          && (me().handcuffed == false
+            || (request.resource.data.targetId == uid && request.resource.data.item in ['key', 'release']))
+          && ((request.resource.data.item == 'release' && me().coins >= 4)
+            || (request.resource.data.item in ['scythe', 'harp', 'handcuffs', 'key']
+              && held().item == request.resource.data.item
+              && held().get('usedRound', -1) != room().round));
+        allow delete: if request.auth != null && room().masterId == request.auth.uid && isGuided();
+      }
+
       // Inventário privado: cada um vê o seu; o Mestre guia vê todos.
       // Pedidos para pular a discussão ou a votação.
       match /skips/{uid} {
@@ -117,6 +142,14 @@ service cloud.firestore {
           && room().masterId == request.auth.uid && isGuided()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item', 'skipUsed', 'reviveUsed'])
           && (request.resource.data.item == null || request.resource.data.item == resource.data.item);
+
+        // Efeito de item durante o dia: o Mestre guia move, gasta ou rouba itens.
+        allow create, update: if request.auth != null
+          && room().masterId == request.auth.uid && isGuided() && room().phase == 'day'
+          && request.resource.data.keys().hasOnly(['item', 'skipUsed', 'reviveUsed', 'usedRound', 'note'])
+          && (request.resource.data.item == null
+            || request.resource.data.item in room().enabledItems
+            || request.resource.data.item == 'handcuffs');
 
         // Compra ou devolução, sempre junto com o débito ou crédito das moedas.
         allow update: if request.auth != null
@@ -245,6 +278,15 @@ service cloud.firestore {
             && request.resource.data.status == 'dead'
             && request.resource.data.coins == 0
             && request.resource.data.handcuffed == false)
+          ||
+          // Efeito de item durante o dia (Mestre guia).
+          (request.auth.uid == room().masterId && isGuided()
+            && room().phase == 'day'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed'])
+            && request.resource.data.status in ['alive', 'dead']
+            && request.resource.data.handcuffed is bool
+            && request.resource.data.coins >= 0
+            && request.resource.data.coins <= resource.data.coins)
           ||
           // Votação anulada: o Mestre devolve a moeda e apaga o voto.
           (request.auth.uid == room().masterId && isGuided()

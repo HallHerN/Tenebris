@@ -4,6 +4,7 @@ import { dealRoles, PLAYABLE_ROLES, type PlayableRole, type RoleCounts } from ".
 import { resolveVote, type RuntimePlayer } from "../src/domain/gameplay";
 import { isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData } from "../src/domain/night";
 import { DISCUSSION_SKIPPED, voteMessage } from "../src/domain/voting";
+import { planUse, USABLE_ITEMS, type UseRequest } from "../src/domain/items";
 
 export const TURN_MS = 120_000;
 export const DICE_MS = 120_000;
@@ -23,6 +24,7 @@ interface State {
   inventory: Record<string, Data>;
   /** Quem pediu para pular a etapa atual. */
   skips: Set<string>;
+  uses: UseRequest[];
 }
 
 const pick = <T>(list: T[], random: () => number) => list[Math.floor(random() * list.length)];
@@ -34,7 +36,7 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
     const room = snapshot.data();
     if (!room || room.mode !== "ai" || room.phase === "finished") return {};
     const list = async (name: string) => (await tx.get(roomRef.collection(name))).docs;
-    const [players, roles, turns, votes, inventory, skips] = await Promise.all(["players", "roles", "turns", "votes", "inventory", "skips"].map(list));
+    const [players, roles, turns, votes, inventory, skips, uses] = await Promise.all(["players", "roles", "turns", "votes", "inventory", "skips", "uses"].map(list));
     const skipStage = room.automaticStage === "voting" ? "voting" : "discussion";
     const state: State = {
       room,
@@ -44,10 +46,12 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
       votes: votes.map((item) => ({ voterId: item.id, targetId: item.data().targetId })),
       inventory: Object.fromEntries(inventory.map((item) => [item.id, item.data()])),
       skips: new Set(skips.filter((item) => item.data().round === room.round && item.data().stage === skipStage).map((item) => item.id)),
+      uses: uses.map((item) => ({ id: item.id, ...(item.data() as Omit<UseRequest, "id">) })),
     };
     const sub = (group: string, id: string) => roomRef.collection(group).doc(id);
     const update = (data: Data) => tx.update(roomRef, data);
 
+    if (state.uses.length) return use(tx, state, sub, update);
     if (room.phase === "lobby") return start(tx, state, sub, update, now);
     if (room.automaticStage === "night_actions") return night(tx, state, sub, update, now, random);
     if (room.automaticStage === "day_dice") return dice(state, update, now);
@@ -59,6 +63,27 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
 
 type Sub = (group: string, id: string) => FirebaseFirestore.DocumentReference;
 type Update = (data: Data) => void;
+
+/** Um pedido de item por passo; fora do dia ou inválido, é só descartado. */
+function use(tx: Transaction, { room, players, roles, inventory, uses }: State, sub: Sub, update: Update): StepResult {
+  const request = uses[0];
+  tx.delete(sub("uses", request.id));
+  const plan = room.automaticStage !== "shopping" ? null : planUse({
+    round: room.round, request, inventory,
+    players: players.map((player) => ({
+      id: player.id, name: player.name, role: roles[player.id], status: player.status,
+      coins: player.coins ?? 0, handcuffed: player.handcuffed === true,
+    })),
+  });
+  if (!plan) return { again: true };
+  for (const change of plan.writes) tx.set(sub(change.group, change.id), change.data, { merge: true });
+  if (plan.announcement) update({
+    announcement: { round: room.round, text: plan.announcement },
+    ...(plan.death ? { lastAction: { actionId: `item-${room.round}-${request.id}`, type: "death", targetId: plan.death.id, targetName: plan.death.name, round: room.round } } : {}),
+    ...(plan.winner ? { phase: "finished", automaticStage: "finished", winner: plan.winner } : {}),
+  });
+  return { again: !plan.winner };
+}
 
 function start(tx: Transaction, { room, players, turns, votes }: State, sub: Sub, update: Update, now: number): StepResult {
   const counts: RoleCounts | undefined = room.startRequest?.counts;
@@ -164,7 +189,9 @@ function discussion(tx: Transaction, { room, players, inventory, votes, skips }:
   if (room.round === 1) {
     const canBuy = room.enabledItems?.length && players.some((player) => player.status === "alive" && !player.handcuffed
       && (player.coins ?? 0) >= 3 && !inventory[player.id]?.item);
-    if (canBuy && !allSkipped && now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
+    // Quem tem item usável ainda pode querer usá-lo antes da noite.
+    const canUse = able.some((player) => USABLE_ITEMS.includes(inventory[player.id]?.item) && inventory[player.id]?.item !== "harp");
+    if ((canBuy || canUse) && !allSkipped && now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
     update({ phase: "night", automaticStage: "night_actions" });
     return { again: true };
   }

@@ -33,7 +33,7 @@ function follow(code: string): () => void {
   }
   const room = db.collection("rooms").doc(code);
   const fail = (error: Error) => console.error(code, error);
-  const listeners = [room.onSnapshot(run, fail), ...["players", "turns", "votes", "skips"].map((name) => room.collection(name).onSnapshot(run, fail))];
+  const listeners = [room.onSnapshot(run, fail), ...["players", "turns", "votes", "skips", "uses"].map((name) => room.collection(name).onSnapshot(run, fail))];
   return () => { stopped = true; clearTimeout(timer); listeners.forEach((stop) => stop()); };
 }
 

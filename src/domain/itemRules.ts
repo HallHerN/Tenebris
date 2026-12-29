@@ -15,9 +15,8 @@ export interface ItemRule {
  */
 export const ITEM_RULES: Record<GameItem, ItemRule> = {
   harp: {
-    status: "pending",
-    summary: "Permite reviver uma pessoa morta.",
-    pending: "Definir limite de utilizações e restrições de ressurreição.",
+    status: "defined",
+    summary: "Permite reviver uma pessoa morta. Ela volta sem moedas e sem itens.",
   },
   scythe: {
     status: "defined",

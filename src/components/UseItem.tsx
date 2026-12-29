@@ -1,0 +1,28 @@
+import { useState } from "react";
+import TargetPicker from "./TargetPicker";
+import { canTarget, type UseKind } from "../domain/items";
+import type { RoomPlayer } from "../services/rooms";
+
+const TEXT: Record<Exclude<UseKind, "release">, { ask: string; button: string }> = {
+  scythe: { ask: "Quem a Foice vai matar?", button: "Usar a Foice" },
+  harp: { ask: "Quem você quer reviver?", button: "Tocar a Harpa" },
+  handcuffs: { ask: "Quem você quer algemar?", button: "Algemar" },
+  key: { ask: "Em quem usar a Chave? Ela solta um algemado ou rouba o item.", button: "Usar a Chave" },
+};
+
+export default function UseItem({ item, me, players, busy, onUse }: {
+  item: Exclude<UseKind, "release">; me: RoomPlayer; players: RoomPlayer[]; busy: boolean;
+  onUse: (targetId: string) => void;
+}) {
+  const [target, setTarget] = useState("");
+  const targets = players.filter((player) => canTarget(item, me, { id: player.id, status: player.status ?? "alive", handcuffed: player.handcuffed === true })
+    && (!me.handcuffed || player.id === me.id));
+  if (!targets.length) return <p className="setup-hint">Ninguém pode ser alvo deste item agora.</p>;
+  return (
+    <section className="game-action-section">
+      <TargetPicker label={TEXT[item].ask} players={targets} value={target} onChange={setTarget} />
+      <button className="primary-button wide-button" type="button" disabled={busy || !targets.some((player) => player.id === target)}
+        onClick={() => { onUse(target); setTarget(""); }}>{TEXT[item].button}</button>
+    </section>
+  );
+}
