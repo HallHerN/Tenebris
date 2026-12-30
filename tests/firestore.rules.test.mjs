@@ -379,19 +379,6 @@ for (const mode of ["guided", "ai"]) {
   });
 }
 
-test("trocar de item cobra 3 moedas; devolver com reembolso não é mais aceito", async () => {
-  await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
-  await give("p2", { item: "harp" });
-  const db = testEnv.authenticatedContext("p2").firestore();
-  const change = (item, coins) => {
-    const batch = writeBatch(db);
-    batch.update(doc(db, inventoryPath("p2")), { item });
-    batch.update(doc(db, playerPath("p2")), { coins });
-    return batch.commit();
-  };
-  await assertFails(change(null, 5));
-  await assertSucceeds(change("scythe", 0));
-});
 
 test("pedido de transferência não passa do saldo, e o Mestre guia a aplica", async () => {
   await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
@@ -423,4 +410,14 @@ test("o Mestre guia grava os efeitos das cartas novas à noite e no julgamento",
   await assertSucceeds(setDoc(doc(master, `${roomPath}/turns/p2`), { round: 1, state: "open", role: "hermit", action: null, targetId: null, options: ["harp", "scythe"] }));
   await testEnv.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), roomPath), { phase: "judgment" }));
   await assertSucceeds(updateDoc(doc(master, inventoryPath("p2")), { item: null, note: "A Cruz livrou você." }));
+});
+
+test("comprar é um pedido: ninguém mexe no próprio item nem vê a pilha", async () => {
+  await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
+  const player = testEnv.authenticatedContext("p2").firestore();
+  const master = testEnv.authenticatedContext("master").firestore();
+  await assertFails(updateDoc(doc(player, inventoryPath("p2")), { item: "harp" }));
+  await assertSucceeds(setDoc(doc(master, `${roomPath}/pile/stock`), { counts: { harp: 2 } }));
+  await assertFails(getDoc(doc(player, `${roomPath}/pile/stock`)));
+  await assertSucceeds(setDoc(doc(player, usePath("p2")), { round: 1, item: "buy", targetId: "p2" }));
 });

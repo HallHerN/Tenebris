@@ -1,8 +1,10 @@
 import { canDivine, divination, winnerOf, type NightPlayer, type Winner } from "./night";
+import { drawFrom, movePile, type Pile } from "./itemCards";
 import { ROLE_LABELS, type CharacterRole, type GameItem } from "./game";
 
 /** O que um jogador pede durante o dia: usar o item ou pagar para tirar uma algema. */
-export type UseKind = "scythe" | "harp" | "handcuffs" | "key" | "censer" | "shield" | "coin_bag" | "scales" | "king" | "release" | "transfer";
+export const BUY_COST = 3;
+export type UseKind = "buy" | "scythe" | "harp" | "handcuffs" | "key" | "censer" | "shield" | "coin_bag" | "scales" | "king" | "release" | "transfer";
 export interface UseRequest { id: string; round: number; item: UseKind; targetId: string; amount?: number; }
 export const RELEASE_COST = 4;
 export const USABLE_ITEMS: GameItem[] = ["scythe", "harp", "handcuffs", "key", "censer", "shield", "coin_bag", "scales"];
@@ -17,13 +19,15 @@ export interface UsePlan {
   winner: Winner | null;
   /** O Rei se revelou: abre a votação agora. */
   judgment?: boolean;
+  /** Pilha de itens depois da jogada, se mudou. */
+  pile?: Pile;
 }
 
 /** Quem pode ser alvo de cada uso. A Chave vale em algemados (até você) ou para roubar um vivo. */
 export function canTarget(kind: UseKind, user: { id: string }, target: { id: string; status: string; handcuffed: boolean }): boolean {
   if (kind === "harp") return target.status === "dead";
   if (target.status !== "alive") return false;
-  if (kind === "coin_bag" || kind === "king") return target.id === user.id;
+  if (kind === "buy" || kind === "coin_bag" || kind === "king") return target.id === user.id;
   if (kind === "shield" || kind === "scales") return target.id !== user.id;
   if (kind === "release") return target.handcuffed;
   if (kind === "transfer") return target.id !== user.id;
@@ -35,10 +39,10 @@ export function canTarget(kind: UseKind, user: { id: string }, target: { id: str
 /** Devolve null quando o pedido não vale mais (alvo mudou, item já usado etc.). */
 export function planUse(input: {
   round: number; request: UseRequest; players: NightPlayer[]; inventory: Record<string, Held | undefined>;
-  /** Itens da partida (para a Balança) e sorteio. */
-  enabled?: GameItem[]; random?: () => number;
+  /** Pilha de itens da partida e sorteio. */
+  pile?: Pile; random?: () => number;
 }): UsePlan | null {
-  const { round, request, players, inventory, enabled = [], random = Math.random } = input;
+  const { round, request, players, inventory, pile = {}, random = Math.random } = input;
   const user = players.find((player) => player.id === request.id);
   // No Incensário o "alvo" é um personagem, não um jogador.
   const target = request.item === "censer" ? user : players.find((player) => player.id === request.targetId);
@@ -55,6 +59,21 @@ export function planUse(input: {
     writes.push({ group: "inventory", id: user.id, data: { kingUsed: true } });
     plan.judgment = true;
     plan.announcement = `${user.name} revelou ser o Rei e exige um julgamento.`;
+    return plan;
+  }
+  if (kind === "buy") {
+    if (user.coins < BUY_COST) return null;
+    const old = inventory[user.id]?.item ?? null;
+    const item = drawFrom(pile, random);
+    if (!item) {
+      writes.push({ group: "inventory", id: user.id, data: { note: "A pilha de itens acabou. Nada foi cobrado." } });
+      return plan;
+    }
+    writes.push({ group: "players", id: user.id, data: { coins: user.coins - BUY_COST } });
+    writes.push({ group: "inventory", id: user.id, data: { item, note: null } });
+    // O item anterior volta para a pilha, sem reembolso (livro, 4.4).
+    plan.pile = movePile(pile, item, -1);
+    if (old) plan.pile = movePile(plan.pile, old, 1);
     return plan;
   }
   if (kind === "release") {
@@ -99,11 +118,14 @@ export function planUse(input: {
   if (kind === "scales") {
     const old = inventory[target.id]?.item ?? null;
     if (!old) {
+      plan.pile = movePile(pile, "scales", 1);
       mine.note = `${target.name} não tinha item. A Balança foi gasta.`;
       return plan;
     }
-    const pile = enabled.filter((item) => item !== old && item !== "handcuff_release");
-    const next = pile.length ? pile[Math.floor(random() * pile.length)] : null;
+    const next = drawFrom(pile, random, old);
+    // O item do alvo e a própria Balança voltam para a pilha.
+    plan.pile = movePile(movePile(pile, old, 1), "scales", 1);
+    if (next) plan.pile = movePile(plan.pile, next, -1);
     writes.push({ group: "inventory", id: target.id, data: { item: next, note: "A Balança obrigou você a trocar de item." } });
     mine.note = `${target.name} teve de trocar de item.`;
     return plan;

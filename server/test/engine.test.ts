@@ -255,3 +255,21 @@ test("Cartomante descobre ao amanhecer e o Eremita fica com a carta escolhida", 
   assert.match((await get("/inventory/p1")).note, /p2/);
   assert.equal((await get("/inventory/p2")).item, chosen);
 });
+
+test("a pilha é limitada: comprar retira, trocar devolve e, vazia, não cobra", async () => {
+  await dayTwo();
+  await room.collection("pile").doc("stock").set({ counts: { harp: 1 } });
+  for (const id of ["p1", "p2"]) await room.collection("players").doc(id).update({ coins: 5 });
+  await room.collection("inventory").doc("p1").set({ item: null });
+  const buy = async (id: string) => {
+    await room.collection("uses").doc(id).set({ round: 2, item: "buy", targetId: id });
+    await advance();
+  };
+  await buy("p1");
+  assert.equal((await get("/inventory/p1")).item, "harp");
+  assert.equal((await get("/players/p1")).coins, 2);
+  assert.equal((await get("/pile/stock")).counts.harp, 0);
+  await buy("p2");
+  assert.equal((await get("/players/p2")).coins, 5);
+  assert.match((await get("/inventory/p2")).note, /acabou/);
+});

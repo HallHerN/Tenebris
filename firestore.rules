@@ -49,7 +49,7 @@ service cloud.firestore {
 
       allow update: if request.auth != null
         && resource.data.masterId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'votingClosed', 'lastAction', 'discussionStartedAt', 'winner', 'discussionMinutes', 'announcement', 'startRequest'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase', 'round', 'mode', 'automaticStage', 'guidedStage', 'enabledItems', 'itemCounts', 'votingClosed', 'lastAction', 'discussionStartedAt', 'winner', 'discussionMinutes', 'announcement', 'startRequest'])
         && (resource.data.phase == 'lobby' || (resource.data.get('mode', 'guided') != 'ai'
           && request.resource.data.get('mode', 'guided') != 'ai'))
         && (!('startRequest' in request.resource.data) || request.resource.data.startRequest.keys().hasOnly(['counts']))
@@ -60,6 +60,7 @@ service cloud.firestore {
           || request.resource.data.automaticStage in ['night_actions', 'day_dice', 'shopping', 'discussion', 'voting', 'finished'])
         && (!('guidedStage' in request.resource.data) || request.resource.data.guidedStage == null
           || request.resource.data.guidedStage in ['day_dice', 'shopping_discussion'])
+        && (!('itemCounts' in request.resource.data) || request.resource.data.itemCounts is map)
         && (!('enabledItems' in request.resource.data) || request.resource.data.enabledItems is list)
         && (!('discussionMinutes' in request.resource.data) || (request.resource.data.discussionMinutes is int
           && request.resource.data.discussionMinutes >= 1 && request.resource.data.discussionMinutes <= 60))
@@ -108,14 +109,16 @@ service cloud.firestore {
         allow read: if request.auth != null
           && (request.auth.uid == uid || (room().masterId == request.auth.uid && isGuided()));
         allow create, update: if request.auth != null && request.auth.uid == uid
-          && isShopping()
+          && (isShopping() || (request.resource.data.item == 'buy'
+            && room().phase == 'night' && me().get('revivedRound', -1) == room().round))
           && request.resource.data.keys().hasOnly(['round', 'item', 'targetId', 'amount'])
           && request.resource.data.round == room().round
           && request.resource.data.targetId is string
           && me().status == 'alive'
           && (me().handcuffed == false
             || (request.resource.data.targetId == uid && request.resource.data.item in ['key', 'release']))
-          && ((request.resource.data.item == 'release' && me().coins >= 4)
+          && ((request.resource.data.item == 'buy' && request.resource.data.targetId == uid && me().coins >= 3)
+            || (request.resource.data.item == 'release' && me().coins >= 4)
             || (request.resource.data.item == 'transfer' && request.resource.data.targetId != uid
               && request.resource.data.amount is int && request.resource.data.amount >= 1
               && me().coins >= request.resource.data.amount)
@@ -126,6 +129,15 @@ service cloud.firestore {
               && held().item == request.resource.data.item
               && held().get('usedRound', -1) != room().round));
         allow delete: if request.auth != null && room().masterId == request.auth.uid && isGuided();
+      }
+
+      // Pilha de itens: só o Mestre guia (e o servidor) sabem o que resta.
+      match /pile/{doc} {
+        allow delete: if canReset();
+        allow read: if request.auth != null && room().masterId == request.auth.uid && isGuided();
+        allow create, update: if request.auth != null && room().masterId == request.auth.uid
+          && (room().phase == 'lobby' || isGuided())
+          && request.resource.data.keys().hasOnly(['counts']) && request.resource.data.counts is map;
       }
 
       // Inventário privado: cada um vê o seu; o Mestre guia vê todos.
@@ -175,14 +187,6 @@ service cloud.firestore {
             || request.resource.data.item in room().enabledItems
             || request.resource.data.item == 'handcuffs');
 
-        // Compra (ou troca) de item, sempre junto com o débito das moedas.
-        allow update: if request.auth != null
-          && request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['item'])
-          && player().status == 'alive' && player().handcuffed == false
-          && canShop(player())
-          && request.resource.data.item in room().enabledItems
-          && playerAfter().coins == player().coins - 3;
       }
 
       // Chamadas da noite: só o Mestre e o jogador chamado enxergam.
@@ -264,11 +268,6 @@ service cloud.firestore {
             && resource.data.status == 'alive'
             && resource.data.handcuffed == false
             && (
-              (canShop(resource.data)
-                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins'])
-                && itemAfter() != null
-                && request.resource.data.coins == resource.data.coins - 3)
-              ||
               // Quem acabou de reviver rola o D4 na própria noite.
               (room().phase == 'night' && resource.data.get('revivedRound', -1) == room().round
                 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coins', 'diceRoll', 'diceRound'])
@@ -303,7 +302,7 @@ service cloud.firestore {
           ||
           // Efeito de item durante o dia (Mestre guia).
           (request.auth.uid == room().masterId && isGuided()
-            && room().phase == 'day'
+            && room().phase in ['day', 'night']
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed'])
             && request.resource.data.status in ['alive', 'dead']
             && request.resource.data.handcuffed is bool

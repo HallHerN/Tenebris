@@ -1,3 +1,4 @@
+import { movePile, type Pile } from "./itemCards";
 import { ITEM_LABELS, ROLE_LABELS, type CharacterRole, type GameItem, type PlayerStatus } from "./game";
 
 export type NightActionType = "revive" | "protect" | "shoot" | "kill" | "skip" | "swap" | "divine" | "pick" | "pass";
@@ -44,8 +45,10 @@ export function planDawn(input: {
   players: NightPlayer[];
   turns: NightTurnData[];
   inventory: Record<string, { item?: GameItem | null; skipUsed?: boolean; reviveUsed?: boolean; shieldRound?: number } | undefined>;
-}): { writes: Write[]; room: Record<string, string | number | object>; winner: Winner | null } {
+  pile?: Pile;
+}): { writes: Write[]; room: Record<string, string | number | object>; winner: Winner | null; pile?: Pile } {
   const { round, actionId, players, turns, inventory } = input;
+  let pile = input.pile;
   const find = (id?: string | null) => players.find((player) => player.id === id);
   const chosen = turns.filter((turn) => turn.round === round && turn.state !== "open" && turn.action);
   const by = (action: NightActionType, role: CharacterRole) => chosen.filter((turn) => turn.action === action && turn.role === role);
@@ -116,7 +119,15 @@ export function planDawn(input: {
   }
   for (const turn of by("pick", "hermit")) {
     const item = turn.targetId as GameItem;
-    if (!deaths.has(turn.id) && turn.options?.includes(item)) write("inventory", turn.id, { item, note: `Você ficou com: ${ITEM_LABELS[item]}.` });
+    if (deaths.has(turn.id) || !turn.options?.includes(item)) continue;
+    if (pile) {
+      // Outro jogador pode ter levado a última cópia.
+      if (!(pile[item]! > 0)) continue;
+      const old = inventory[turn.id]?.item;
+      pile = movePile(pile, item, -1);
+      if (old) pile = movePile(pile, old, 1);
+    }
+    write("inventory", turn.id, { item, note: `Você ficou com: ${ITEM_LABELS[item]}.` });
   }
   for (const turn of by("skip", "devil")) write("inventory", turn.id, { skipUsed: true });
 
@@ -138,7 +149,7 @@ export function planDawn(input: {
   const victim = find([...deaths][0]);
   if (victim) room.lastAction = { actionId, type: "death", targetId: victim.id, targetName: victim.name, round: day };
   if (winner) room.winner = winner;
-  return { writes, room, winner };
+  return { writes, room, winner, pile };
 }
 
 /**

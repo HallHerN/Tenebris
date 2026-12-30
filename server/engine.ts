@@ -4,7 +4,7 @@ import { dealRoles, PLAYABLE_ROLES, type PlayableRole, type RoleCounts } from ".
 import { resolveVote, type RuntimePlayer } from "../src/domain/gameplay";
 import { isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData } from "../src/domain/night";
 import { crossSaved, DISCUSSION_SKIPPED, voteMessage } from "../src/domain/voting";
-import { drawPair } from "../src/domain/itemCards";
+import { drawPair, pileFrom, type Pile } from "../src/domain/itemCards";
 import { planUse, USABLE_ITEMS, type UseRequest } from "../src/domain/items";
 
 export const TURN_MS = 120_000;
@@ -26,6 +26,7 @@ interface State {
   /** Quem pediu para pular a etapa atual. */
   skips: Set<string>;
   uses: UseRequest[];
+  pile: Pile;
 }
 
 const pick = <T>(list: T[], random: () => number) => list[Math.floor(random() * list.length)];
@@ -38,9 +39,11 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
     if (!room || room.mode !== "ai" || room.phase === "finished") return {};
     const list = async (name: string) => (await tx.get(roomRef.collection(name))).docs;
     const [players, roles, turns, votes, inventory, skips, uses] = await Promise.all(["players", "roles", "turns", "votes", "inventory", "skips", "uses"].map(list));
+    const stock = (await tx.get(roomRef.collection("pile").doc("stock"))).data()?.counts as Pile | undefined;
     const skipStage = room.automaticStage === "voting" ? "voting" : "discussion";
     const state: State = {
       room,
+      pile: stock ?? pileFrom(room.enabledItems),
       players: players.map((item) => ({ id: item.id, ...item.data() })),
       roles: Object.fromEntries(roles.map((item) => [item.id, item.data().role])),
       turns: turns.map((item) => ({ id: item.id, ...(item.data() as TurnData) })),
@@ -66,17 +69,21 @@ type Sub = (group: string, id: string) => FirebaseFirestore.DocumentReference;
 type Update = (data: Data) => void;
 
 /** Um pedido de item por passo; fora do dia ou inválido, é só descartado. */
-function use(tx: Transaction, { room, players, roles, inventory, uses }: State, sub: Sub, update: Update, now: number, random: () => number): StepResult {
+function use(tx: Transaction, { room, players, roles, inventory, uses, pile }: State, sub: Sub, update: Update, now: number, random: () => number): StepResult {
   const request = uses[0];
   tx.delete(sub("uses", request.id));
-  const plan = room.automaticStage !== "shopping" ? null : planUse({
-    round: room.round, request, inventory, random, enabled: room.enabledItems ?? [],
+  const buyer = players.find((player) => player.id === request.id);
+  const open = room.automaticStage === "shopping"
+    || (room.automaticStage === "night_actions" && request.item === "buy" && buyer?.revivedRound === room.round);
+  const plan = !open ? null : planUse({
+    round: room.round, request, inventory, random, pile,
     players: players.map((player) => ({
       id: player.id, name: player.name, role: roles[player.id], status: player.status,
       coins: player.coins ?? 0, handcuffed: player.handcuffed === true,
     })),
   });
   if (!plan) return { again: true };
+  if (plan.pile) tx.set(sub("pile", "stock"), { counts: plan.pile });
   for (const change of plan.writes) tx.set(sub(change.group, change.id), change.data, { merge: true });
   if (plan.announcement) update({
     announcement: { round: room.round, text: plan.announcement },
@@ -87,7 +94,7 @@ function use(tx: Transaction, { room, players, roles, inventory, uses }: State, 
   return { again: !plan.winner };
 }
 
-function start(tx: Transaction, { room, players, turns, votes }: State, sub: Sub, update: Update, now: number): StepResult {
+function start(tx: Transaction, { room, players, turns, votes, pile }: State, sub: Sub, update: Update, now: number): StepResult {
   const counts: RoleCounts | undefined = room.startRequest?.counts;
   if (!counts) return {};
   const valid = Object.entries(counts).every(([role, total]) => (PLAYABLE_ROLES as readonly string[]).includes(role)
@@ -98,6 +105,7 @@ function start(tx: Transaction, { room, players, turns, votes }: State, sub: Sub
     return {};
   }
   const roles = dealRoles(players.map((player) => player.id), counts);
+  tx.set(sub("pile", "stock"), { counts: room.itemCounts ?? pile });
   for (const turn of turns) tx.delete(sub("turns", turn.id));
   for (const vote of votes) tx.delete(sub("votes", vote.voterId));
   for (const player of players) {
@@ -117,7 +125,7 @@ function start(tx: Transaction, { room, players, turns, votes }: State, sub: Sub
 
 /** Um jogador por vez, em ordem sorteada; Diabo por último, junto do Adorador. */
 function night(tx: Transaction, state: State, sub: Sub, update: Update, now: number, random: () => number): StepResult {
-  const { room, players, roles, turns, inventory } = state;
+  const { room, players, roles, turns, inventory, pile } = state;
   const current = turns.filter((turn) => turn.round === room.round);
   const pass = (id: string) => tx.set(sub("turns", id), { round: room.round, state: "done", role: roles[id], action: "pass", targetId: null });
   const table = (): NightPlayer[] => players.map((player) => ({
@@ -159,14 +167,15 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
   const devils = waiting.filter((player) => roles[player.id] === "devil");
   const next = others.length ? pick(others, random) : devils.length ? pick(devils, random) : undefined;
   if (next) {
-    tx.set(sub("turns", next.id), { round: room.round, state: "open", role: roles[next.id], action: null, targetId: null, deadline: now + TURN_MS, ...(roles[next.id] === "hermit" ? { options: drawPair(room.enabledItems ?? [], random) } : {}) });
+    tx.set(sub("turns", next.id), { round: room.round, state: "open", role: roles[next.id], action: null, targetId: null, deadline: now + TURN_MS, ...(roles[next.id] === "hermit" ? { options: drawPair(pile, random) } : {}) });
     if (roles[next.id] === "devil") {
       for (const ally of waiting.filter((player) => roles[player.id] === "worshipper")) pass(ally.id);
     }
     return { wakeAt: now + TURN_MS };
   }
 
-  const plan = planDawn({ round: room.round, actionId: `night-${room.round}`, players: table(), turns, inventory });
+  const plan = planDawn({ round: room.round, actionId: `night-${room.round}`, players: table(), turns, inventory, pile });
+  if (plan.pile && plan.pile !== pile) tx.set(sub("pile", "stock"), { counts: plan.pile });
   for (const change of plan.writes) tx.set(sub(change.group, change.id), change.data, { merge: true });
   update({
     ...plan.room,

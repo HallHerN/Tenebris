@@ -10,6 +10,7 @@ import Countdown, { DEFAULT_MINUTES } from "./Countdown";
 import NightTurn from "./NightTurn";
 import TargetPicker from "./TargetPicker";
 import UseItem from "./UseItem";
+import { pileFrom, type Pile } from "../domain/itemCards";
 import { readSetup, saveSetup, type LastSetup } from "../services/lastSetup";
 import { RELEASE_COST, USABLE_ITEMS, type UseKind } from "../domain/items";
 import WinnerBanner from "./WinnerBanner";
@@ -18,11 +19,11 @@ import { useKeepMasterAwake } from "../services/aiMaster";
 import NightMaster from "./NightMaster";
 import { isVillain } from "../domain/night";
 import {
-  applySwap, applyUse, callPlayers, submitUse, watchMyUse, watchUses, resolveDawn, skipTurn, submitSkip, submitTurn, watchSkips, watchEvilTeam, watchInventory, watchTurns,
+  applySwap, applyUse, callPlayers, submitUse, watchMyUse, watchPile, watchUses, resolveDawn, skipTurn, submitSkip, submitTurn, watchSkips, watchEvilTeam, watchInventory, watchTurns,
   type Inventory, type Skip, type TeamMember, type Turn,
 } from "../services/night";
 import {
-  castRoomVote, purchaseRoomItem, removePlayer, resolveRoomVote, rollRoomDice,
+  castRoomVote, removePlayer, resolveRoomVote, rollRoomDice,
   roomErrorMessage, setGuidedProgress, setPhase, startGame, watchAllRoles, watchMyRole, watchPlayers,
   watchRoom, watchRoomVotes, requestAiStart, resetRoom, type RoomInfo, type RoomPlayer, type RoomVote,
 } from "../services/rooms";
@@ -174,6 +175,12 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     return watchMyUse(code, user.uid, setMyUsePending, (reason) => setError(roomErrorMessage(reason)));
   }, [code, started, isAdmin, mode]);
 
+  const [pile, setPile] = useState<Pile>({});
+  useEffect(() => {
+    if (!started || !isAdmin || mode !== "guided") return;
+    return watchPile(code, setPile, (reason) => setError(roomErrorMessage(reason)));
+  }, [code, started, isAdmin, mode]);
+
   const [tab, setTab] = useState<"now" | "cards" | "village">("now");
   // Ponto na aba Cartas quando a sua carta ou o seu item mudam.
   const cardsKey = `${roles[user.uid] ?? ""}|${inventory[user.uid]?.item ?? ""}`;
@@ -206,14 +213,14 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     </div>
   );
 
-  function begin({ counts, mode: selectedMode, enabledItems, minutes }: LastSetup) {
+  function begin({ counts, mode: selectedMode, enabledItems, minutes, itemCounts = pileFrom(enabledItems) }: LastSetup) {
     if (!room || !players) return Promise.resolve();
-    saveSetup(code, { counts, mode: selectedMode, enabledItems, minutes });
+    saveSetup(code, { counts, mode: selectedMode, enabledItems, minutes, itemCounts });
     if (selectedMode === "ai") {
-      return requestAiStart(code, { id: user.uid, name: room.masterName }, players.some((player) => player.id === user.uid), counts, enabledItems, minutes);
+      return requestAiStart(code, { id: user.uid, name: room.masterName }, players.some((player) => player.id === user.uid), counts, enabledItems, minutes, itemCounts);
     }
     const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
-    return startGame(code, dealRoles(ids, counts), { id: user.uid }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), minutes);
+    return startGame(code, dealRoles(ids, counts), { id: user.uid }, enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), minutes, itemCounts);
   }
 
   const restart = (again: boolean) => run(async () => {
@@ -226,10 +233,10 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     if (!again) return;
     if (!setup || !fits) { setNotice("Não deu para repetir a configuração. Confira as cartas e inicie."); return; }
     if (setup.mode === "ai") {
-      await requestAiStart(code, { id: user.uid, name: room.masterName }, false, setup.counts, setup.enabledItems, setup.minutes);
+      await requestAiStart(code, { id: user.uid, name: room.masterName }, false, setup.counts, setup.enabledItems, setup.minutes, setup.itemCounts ?? pileFrom(setup.enabledItems));
     } else {
       const ids = players.filter((player) => player.id !== room.masterId).map((player) => player.id);
-      await startGame(code, dealRoles(ids, setup.counts), { id: user.uid }, setup.enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), setup.minutes);
+      await startGame(code, dealRoles(ids, setup.counts), { id: user.uid }, setup.enabledItems, Object.fromEntries(players.map((player) => [player.id, player.name])), setup.minutes, setup.itemCounts ?? pileFrom(setup.enabledItems));
     }
   });
 
@@ -259,7 +266,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const useStage = shoppingOpen && me && me.status === "alive";
   const use = (kind: UseKind, targetId: string, amount?: number) => run(async () => {
     await submitUse(code, user.uid, room.round, kind, targetId, amount);
-    if (kind !== "transfer") setNotice("Pedido enviado.");
+    if (kind !== "transfer" && kind !== "buy") setNotice("Pedido enviado.");
   });
   const icon = room.phase === "night" ? "☾" : started ? "☀" : "✦";
 
@@ -326,7 +333,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       {night && guidedMaster && (
         <NightMaster players={players} roles={roles} turns={turns} round={room.round} busy={busy}
-          onCall={(acting, companions) => run(() => callPlayers(code, room.round, roles, acting, companions, room.enabledItems))}
+          onCall={(acting, companions) => run(() => callPlayers(code, room.round, roles, acting, companions, Object.keys(pile).length ? pile : pileFrom(room.enabledItems)))}
           onSkip={(uid) => run(() => skipTurn(code, uid, room.round))} />
       )}
 
@@ -357,8 +364,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           <p className="setup-hint">{room.round === 1 ? "1ª rodada: só compras, sem discussão." : "Compras e discussão acontecem ao mesmo tempo."} Cada compra custa 3 moedas e sorteia um item; você só carrega um por vez. Para dar moedas, use a aba Vila.</p>
           {room.enabledItems?.length ? (
             <button className="primary-button wide-button" type="button"
-              disabled={busy || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3}
-              onClick={() => run(() => purchaseRoomItem(code, user.uid))}>{myItem ? "Trocar de item" : "Comprar item sorteado"} (3 moedas)</button>
+              disabled={busy || myUsePending || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3}
+              onClick={() => use("buy", user.uid)}>{myItem ? "Trocar de item" : "Comprar item sorteado"} (3 moedas)</button>
           ) : (
             <p className="setup-hint">Nenhum item foi habilitado para esta partida.</p>
           )}
@@ -475,7 +482,13 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           ))}
           {players.length === 0 && <li>Aguardando jogadores...</li>}
         </ul>
-        {room.enabledItems?.length && started ? <p className="setup-hint">Itens na partida: {room.enabledItems.map((item) => ITEM_LABELS[item]).join(", ")}</p> : null}
+        {room.enabledItems?.length && started ? (
+          <p className="setup-hint">
+            {guidedMaster && Object.keys(pile).length
+              ? `Na pilha: ${room.enabledItems.map((item) => `${ITEM_LABELS[item]} ${pile[item] ?? 0}`).join(", ")}`
+              : `Itens na partida: ${room.enabledItems.map((item) => ITEM_LABELS[item]).join(", ")}`}
+          </p>
+        ) : null}
         {started && <p className="setup-hint">Sala {code}. Mestre: {mode === "ai" ? "IA" : room.masterName}.</p>}
       <button className="secondary-button wide-button" type="button" disabled={busy}
         onClick={() => (isAdmin || room.phase !== "lobby" ? onLeave() : run(async () => { await removePlayer(code, user.uid); onLeave(); }))}>
@@ -485,7 +498,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {isAdmin && room.phase === "lobby" && (
         <Setup playerCount={players.filter((player) => player.id !== room.masterId).length} busy={busy}
           initial={readSetup(code)}
-          onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[], minutes: number) => run(() => begin({ counts, mode: selectedMode, enabledItems, minutes }))} />
+          onStart={(counts: RoleCounts, selectedMode: GameMode, enabledItems: GameItem[], minutes: number, itemCounts: Pile) => run(() => begin({ counts, mode: selectedMode, enabledItems, minutes, itemCounts }))} />
       )}
 
       </div>

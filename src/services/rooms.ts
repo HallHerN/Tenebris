@@ -1,9 +1,9 @@
 import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, getFirestore, onSnapshot, orderBy, query,
-  runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Transaction,
+  runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from "firebase/firestore";
 import { voteMessage, crossSaved } from "../domain/voting";
-import { drawItem } from "../domain/itemCards";
+import type { Pile } from "../domain/itemCards";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
 import type { GameItem, GameMode, GamePhase, AutomaticStage, GuidedStage } from "../domain/game";
@@ -20,6 +20,7 @@ export interface RoomInfo {
   automaticStage?: AutomaticStage | null;
   guidedStage?: GuidedStage;
   enabledItems?: GameItem[];
+  itemCounts?: Pile;
   votingClosed?: boolean;
   discussionStartedAt?: { toMillis?: () => number } | number | null;
   winner?: "heroes" | "villains" | null;
@@ -115,6 +116,7 @@ export function resetRoom(code: string, masterId: string, playerIds: string[]): 
     for (const group of ["roles", "inventory", "turns", "votes", "skips", "uses"]) batch.delete(sub(group, uid));
   }
   batch.delete(sub("team", "evil"));
+  batch.delete(sub("pile", "stock"));
   for (const uid of playerIds) {
     if (uid === masterId) continue;
     batch.update(playerRef(code, uid), {
@@ -139,8 +141,10 @@ export function startGame(
   enabledItems: GameItem[],
   names: Record<string, string>,
   discussionMinutes: number,
+  itemCounts: Pile,
 ): Promise<void> {
   const batch = writeBatch(db());
+  batch.set(doc(db(), "rooms", code, "pile", "stock"), { counts: itemCounts });
   for (const [uid, role] of Object.entries(roles)) {
     batch.set(doc(db(), "rooms", code, "roles", uid), { role });
     batch.set(inventoryRef(code, uid), { item: null });
@@ -159,6 +163,7 @@ export function startGame(
     automaticStage: null,
     guidedStage: "day_dice",
     enabledItems,
+    itemCounts,
     discussionMinutes,
   });
   return batch.commit();
@@ -225,31 +230,6 @@ export async function rollRoomDice(code: string, uid: string): Promise<number> {
 
 // Compras e votação são transações atômicas: o saldo e o registro da ação
 // são gravados juntos, e as regras do Firestore validam o custo.
-async function shopContext(transaction: Transaction, code: string, uid: string) {
-  const roomSnapshot = await transaction.get(roomRef(code));
-  const playerSnapshot = await transaction.get(playerRef(code, uid));
-  const inventorySnapshot = await transaction.get(inventoryRef(code, uid));
-  if (!roomSnapshot.exists() || !playerSnapshot.exists() || !inventorySnapshot.exists()) throw new Error("Jogador ou sala não encontrado.");
-  const room = roomSnapshot.data() as RoomInfo;
-  const player = playerSnapshot.data();
-  const open = room.mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion";
-  if (!open && !(room.phase === "night" && player.revivedRound === room.round)) throw new Error("O período de compras não está aberto.");
-  if (player.status !== "alive" || player.handcuffed) throw new Error("Seu personagem não pode comprar neste momento.");
-  return { room, player, item: inventorySnapshot.data().item as GameItem | null };
-}
-
-export async function purchaseRoomItem(code: string, uid: string): Promise<void> {
-  await runTransaction(db(), async (transaction) => {
-    const current = await shopContext(transaction, code, uid);
-    // Comprando outro, o item anterior volta para a pilha, sem reembolso (livro, 4.4).
-    const item = drawItem(current.room.enabledItems ?? []);
-    if (!item) throw new Error("Nenhum item disponível nesta partida.");
-    if ((current.player.coins ?? 0) < 3) throw new Error("Você precisa de 3 moedas para comprar.");
-    transaction.update(playerRef(code, uid), { coins: current.player.coins - 3 });
-    transaction.update(inventoryRef(code, uid), { item });
-  });
-}
-
 export interface RoomVote { voterId: string; targetId: string; }
 const voteRef = (code: string, uid: string) => doc(db(), "rooms", code, "votes", uid);
 
@@ -342,11 +322,12 @@ export function requestAiStart(
   counts: Partial<Record<PlayableRole, number>>,
   enabledItems: GameItem[],
   discussionMinutes: number,
+  itemCounts: Pile,
 ): Promise<void> {
   const batch = writeBatch(db());
   if (!masterJoined) batch.set(playerRef(code, master.id), {
     name: master.name, joinedAt: serverTimestamp(), coins: 0, status: "alive", handcuffed: false,
   });
-  batch.update(roomRef(code), { mode: "ai", enabledItems, discussionMinutes, startRequest: { counts } });
+  batch.update(roomRef(code), { mode: "ai", enabledItems, itemCounts, discussionMinutes, startRequest: { counts } });
   return batch.commit();
 }

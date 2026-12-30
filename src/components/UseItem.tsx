@@ -6,7 +6,7 @@ import { PLAYABLE_ROLES } from "../domain/deck";
 import { ROLE_LABELS } from "../domain/game";
 import type { RoomPlayer } from "../services/rooms";
 
-const TEXT: Record<Exclude<UseKind, "release" | "transfer" | "king" | "coin_bag">, { ask: string; button: string }> = {
+const TEXT: Record<Exclude<UseKind, "release" | "transfer" | "king" | "coin_bag" | "buy">, { ask: string; button: string }> = {
   scythe: { ask: "Quem a Foice vai matar?", button: "Usar a Foice" },
   harp: { ask: "Quem você quer reviver?", button: "Tocar a Harpa" },
   handcuffs: { ask: "Quem você quer algemar?", button: "Algemar" },

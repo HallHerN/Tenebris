@@ -595,3 +595,7 @@ html { transition: background-color 700ms ease; }
 /* Eremita: as duas cartas lado a lado. */
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pair img { display: block; width: 100%; aspect-ratio: 7 / 12; object-fit: cover; border-radius: 6px; margin-bottom: 6px; }
+
+.stepper { display: inline-flex; align-items: center; gap: .5rem; flex: none; }
+.stepper button { width: 2.75rem; height: 2.75rem; padding: 0; font-size: 1.25rem; }
+.stepper b { min-width: 1.5rem; text-align: center; }

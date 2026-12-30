@@ -3,7 +3,7 @@ import { auth } from "./firebase";
 import { planDawn, planSwap, type NightActionType, type NightPlayer, type NightTurnData } from "../domain/night";
 import type { PlayableRole } from "../domain/deck";
 import type { GameItem } from "../domain/game";
-import { drawPair } from "../domain/itemCards";
+import { drawPair, pileFrom, type Pile } from "../domain/itemCards";
 import { planUse, type UseKind, type UseRequest } from "../domain/items";
 
 export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; role?: PlayableRole; deadline?: number; options?: GameItem[]; }
@@ -36,9 +36,9 @@ export const watchSkips = (code: string, onData: (skips: Record<string, Skip>) =
 export const submitSkip = (code: string, uid: string, round: number, stage: Skip["stage"]) =>
   setDoc(ref(code, "skips", uid), { round, stage });
 
-export function callPlayers(code: string, round: number, roles: Record<string, PlayableRole>, acting: string[], companions: string[] = [], enabled: GameItem[] = []): Promise<void> {
+export function callPlayers(code: string, round: number, roles: Record<string, PlayableRole>, acting: string[], companions: string[] = [], pile: Pile = {}): Promise<void> {
   const batch = writeBatch(db());
-  for (const uid of acting) batch.set(ref(code, "turns", uid), { round, state: "open", role: roles[uid], action: null, targetId: null, ...(roles[uid] === "hermit" ? { options: drawPair(enabled) } : {}) });
+  for (const uid of acting) batch.set(ref(code, "turns", uid), { round, state: "open", role: roles[uid], action: null, targetId: null, ...(roles[uid] === "hermit" ? { options: drawPair(pile) } : {}) });
   for (const uid of companions) batch.set(ref(code, "turns", uid), { round, state: "done", role: roles[uid], action: "pass", targetId: null });
   return batch.commit();
 }
@@ -52,16 +52,18 @@ export const skipTurn = (code: string, uid: string, round: number) =>
 /** Lê a mesa inteira numa transação, para o aparelho do Mestre resolver a noite. */
 async function withTable(
   code: string,
-  work: (transaction: Transaction, table: { room: DocumentData; players: NightPlayer[]; turns: NightTurnData[]; inventory: Record<string, Inventory> }) => void,
+  work: (transaction: Transaction, table: { room: DocumentData; players: NightPlayer[]; turns: NightTurnData[]; inventory: Record<string, Inventory>; pile: Pile; pileRef: ReturnType<typeof ref> }) => void,
 ) {
   const listed = await Promise.all(["players", "roles", "turns", "inventory"].map((group) => getDocs(collection(db(), "rooms", code, group))));
   return runTransaction(db(), async (transaction) => {
     const room = (await transaction.get(doc(db(), "rooms", code))).data();
     const [players, roles, turns, inventory] = await Promise.all(listed.map((snapshot) => Promise.all(snapshot.docs.map((item) => transaction.get(item.ref)))));
+    const pileRef = ref(code, "pile", "stock");
+    const stored = (await transaction.get(pileRef)).data()?.counts as Pile | undefined;
     if (!room || room.phase !== "night") throw new Error("A noite já terminou.");
     const roleOf = Object.fromEntries(roles.filter((item) => item.exists()).map((item) => [item.id, item.data()!.role as PlayableRole]));
     work(transaction, {
-      room,
+      room, pileRef, pile: stored ?? pileFrom(room.enabledItems),
       players: players.filter((item) => item.exists()).map((item) => ({
         id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roleOf[item.id],
         status: item.data()!.status === "dead" ? "dead" : "alive",
@@ -87,8 +89,9 @@ export const applySwap = (code: string, jokerId: string) => withTable(code, (tra
 export const resolveDawn = (code: string) => withTable(code, (transaction, table) => {
   const plan = planDawn({
     round: table.room.round, actionId: `night-${crypto.randomUUID()}`,
-    players: table.players, turns: table.turns, inventory: table.inventory,
+    players: table.players, turns: table.turns, inventory: table.inventory, pile: table.pile,
   });
+  if (plan.pile && plan.pile !== table.pile) transaction.set(table.pileRef, { counts: plan.pile });
   for (const change of plan.writes) transaction.update(ref(code, change.group, change.id), change.data);
   transaction.update(doc(db(), "rooms", code), { ...plan.room, guidedStage: plan.winner ? null : "day_dice" });
 });
@@ -110,9 +113,14 @@ export async function applyUse(code: string, userId: string): Promise<void> {
     const room = (await transaction.get(doc(db(), "rooms", code))).data();
     const request = (await transaction.get(ref(code, "uses", userId))).data() as Omit<UseRequest, "id"> | undefined;
     const [players, roles, inventory] = await Promise.all(listed.map((snapshot) => Promise.all(snapshot.docs.map((item) => transaction.get(item.ref)))));
+    const pileRef = ref(code, "pile", "stock");
+    const stored = (await transaction.get(pileRef)).data()?.counts as Pile | undefined;
     if (!room || !request) return;
     const roleOf = Object.fromEntries(roles.filter((item) => item.exists()).map((item) => [item.id, item.data()!.role as PlayableRole]));
-    const plan = room.phase !== "day" ? null : planUse({
+    // De noite, só quem acabou de reviver compra.
+    const revived = players.find((item) => item.id === userId)?.data()?.revivedRound === room.round;
+    const open = room.phase === "day" || (room.phase === "night" && request.item === "buy" && revived);
+    const plan = !open ? null : planUse({
       round: room.round,
       request: { id: userId, ...request },
       players: players.filter((item) => item.exists()).map((item) => ({
@@ -121,10 +129,11 @@ export async function applyUse(code: string, userId: string): Promise<void> {
         coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true,
       })),
       inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
-      enabled: room.enabledItems ?? [],
+      pile: stored ?? pileFrom(room.enabledItems),
     });
     transaction.delete(ref(code, "uses", userId));
     if (!plan) return;
+    if (plan.pile) transaction.set(pileRef, { counts: plan.pile });
     for (const change of plan.writes) transaction.set(ref(code, change.group, change.id), change.data, { merge: true });
     if (!plan.announcement) return;
     transaction.update(doc(db(), "rooms", code), {
@@ -135,3 +144,7 @@ export async function applyUse(code: string, userId: string): Promise<void> {
     });
   });
 }
+
+/** Só o Mestre guia enxerga o que resta na pilha. */
+export const watchPile = (code: string, onData: (pile: Pile) => void, onError: Fail) =>
+  onSnapshot(ref(code, "pile", "stock"), (snapshot) => onData((snapshot.data()?.counts ?? {}) as Pile), onError);
