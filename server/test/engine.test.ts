@@ -245,6 +245,7 @@ for (const [item, saved] of [["rosary", "o Terço"], ["shield", "o Escudo"]]) {
 test("Cartomante descobre ao amanhecer e o Eremita fica com a carta escolhida", async () => {
   await nightWith(["fortune_teller", "hermit", "devil", "peasant", "peasant"]);
   await room.update({ enabledItems: ["harp", "scythe", "key"] });
+  await room.collection("pile").doc("stock").set({ counts: { harp: 1, scythe: 1, key: 1 } });
   let chosen = "";
   for (let turn; (turn = (await advance(), await openTurn())).id !== "p3";) {
     const data = turn.data();
