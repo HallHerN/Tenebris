@@ -273,3 +273,15 @@ test("a pilha é limitada: comprar retira, trocar devolve e, vazia, não cobra",
   assert.equal((await get("/players/p2")).coins, 5);
   assert.match((await get("/inventory/p2")).note, /acabou/);
 });
+
+test("carta usada é descartada e não volta para a pilha", async () => {
+  await dayTwo();
+  await room.collection("pile").doc("stock").set({ counts: { harp: 1, scales: 0 } });
+  await room.collection("inventory").doc("p1").set({ item: "scales" });
+  await room.collection("inventory").doc("p2").set({ item: "shield" });
+  await room.collection("uses").doc("p1").set({ round: 2, item: "scales", targetId: "p2" });
+  await advance();
+  assert.equal((await get("/inventory/p1")).item, null);
+  assert.equal((await get("/inventory/p2")).item, "harp");
+  assert.deepEqual((await get("/pile/stock")).counts, { harp: 0, scales: 0, shield: 1 });
+});

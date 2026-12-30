@@ -118,13 +118,12 @@ export function planUse(input: {
   if (kind === "scales") {
     const old = inventory[target.id]?.item ?? null;
     if (!old) {
-      plan.pile = movePile(pile, "scales", 1);
       mine.note = `${target.name} não tinha item. A Balança foi gasta.`;
       return plan;
     }
     const next = drawFrom(pile, random, old);
-    // O item do alvo e a própria Balança voltam para a pilha.
-    plan.pile = movePile(movePile(pile, old, 1), "scales", 1);
+    // O item do alvo, ainda não usado, volta para a pilha. A Balança é descartada.
+    plan.pile = movePile(pile, old, 1);
     if (next) plan.pile = movePile(plan.pile, next, -1);
     writes.push({ group: "inventory", id: target.id, data: { item: next, note: "A Balança obrigou você a trocar de item." } });
     mine.note = `${target.name} teve de trocar de item.`;
