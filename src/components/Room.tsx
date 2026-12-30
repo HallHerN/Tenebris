@@ -11,7 +11,7 @@ import NightTurn from "./NightTurn";
 import TargetPicker from "./TargetPicker";
 import UseItem from "./UseItem";
 import { readSetup, saveSetup, type LastSetup } from "../services/lastSetup";
-import { RELEASE_COST, type UseKind } from "../domain/items";
+import { RELEASE_COST, USABLE_ITEMS, type UseKind } from "../domain/items";
 import WinnerBanner from "./WinnerBanner";
 import { DISCUSSION_SKIPPED } from "../domain/voting";
 import { useKeepMasterAwake } from "../services/aiMaster";
@@ -255,7 +255,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   const hasCards = started && Boolean(currentRole);
   const view = !started ? "lobby" : tab === "cards" && !hasCards ? "now" : tab;
-  const usable = myItem === "scythe" || myItem === "harp" || myItem === "handcuffs" || myItem === "key" ? myItem : null;
+  const usable = myItem && USABLE_ITEMS.includes(myItem) ? myItem as Exclude<UseKind, "release" | "transfer" | "king"> : null;
   const useStage = shoppingOpen && me && me.status === "alive";
   const use = (kind: UseKind, targetId: string, amount?: number) => run(async () => {
     await submitUse(code, user.uid, room.round, kind, targetId, amount);
@@ -318,7 +318,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {(mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion") && room.round > 1 && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
 
       {night && me && currentRole && me.status === "alive" && !me.handcuffed && myTurn?.state === "open" && (
-        <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true} reviveUsed={inventory[user.uid]?.reviveUsed === true}
+        <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true} reviveUsed={inventory[user.uid]?.reviveUsed === true} options={myTurn.options}
           onSubmit={(action, targetId) => run(() => submitTurn(code, user.uid, action, targetId))} />
       )}
       {night && myTurn && myTurn.state !== "open" && currentRole === "worshipper" && <p className="setup-hint">Você acordou com o Diabo.</p>}
@@ -326,7 +326,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       {night && guidedMaster && (
         <NightMaster players={players} roles={roles} turns={turns} round={room.round} busy={busy}
-          onCall={(acting, companions) => run(() => callPlayers(code, room.round, roles, acting, companions))}
+          onCall={(acting, companions) => run(() => callPlayers(code, room.round, roles, acting, companions, room.enabledItems))}
           onSkip={(uid) => run(() => skipTurn(code, uid, room.round))} />
       )}
 
@@ -425,7 +425,17 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       <div hidden={view !== "cards"}>
         {inventory[user.uid]?.note && <p className="announcement">{inventory[user.uid].note}</p>}
         <div className="my-cards">
-          {currentRole && <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []} />}
+          {currentRole && (
+            <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []}>
+              {currentRole === "king" && useStage && !me!.handcuffed && room.round > 1 && !inventory[user.uid]?.kingUsed && (
+                <section className="game-action-section">
+                  <p>Ao se revelar, todos saberão que você é o Rei e a votação abre na hora. Só uma vez.</p>
+                  <button type="button" className="primary-button wide-button" disabled={busy}
+                    onClick={() => { if (window.confirm("Revelar que você é o Rei e abrir a votação?")) use("king", user.uid); }}>Revelar que sou o Rei</button>
+                </section>
+              )}
+            </MyCard>
+          )}
           {started && myItem && (
             <ItemCard key={myItem} item={myItem}>
               {usable && useStage && inventory[user.uid]?.usedRound !== room.round && (

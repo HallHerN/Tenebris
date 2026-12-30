@@ -1,4 +1,6 @@
 /** Mensagem exibida ao fim de uma votação. */
+export const crossSaved = (name: string) => `${name} foi julgado, mas a Cruz o livrou.`;
+
 export function voteMessage(input: { valid: boolean; votes: number; skips: number; eliminated?: string }): string {
   const { valid, votes, skips, eliminated } = input;
   if (valid) return eliminated ? `${eliminated} foi executado pela vila.` : "A votação empatou: ninguém foi executado.";

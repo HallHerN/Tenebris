@@ -1,6 +1,6 @@
-import type { CharacterRole, PlayerStatus } from "./game";
+import { ITEM_LABELS, ROLE_LABELS, type CharacterRole, type GameItem, type PlayerStatus } from "./game";
 
-export type NightActionType = "revive" | "protect" | "shoot" | "kill" | "skip" | "swap" | "pass";
+export type NightActionType = "revive" | "protect" | "shoot" | "kill" | "skip" | "swap" | "divine" | "pick" | "pass";
 export type Winner = "heroes" | "villains";
 
 export interface NightPlayer { id: string; name: string; role: CharacterRole; status: PlayerStatus; coins: number; handcuffed: boolean; }
@@ -8,12 +8,22 @@ export interface NightPlayer { id: string; name: string; role: CharacterRole; st
 export interface TurnData {
   round: number; state: "open" | "sent" | "done"; role?: CharacterRole;
   action: NightActionType | null; targetId: string | null;
+  /** Eremita: as duas cartas oferecidas nesta noite. */
+  options?: GameItem[];
 }
 export type NightTurnData = TurnData & { id: string };
 export interface Write { group: "players" | "inventory" | "turns" | "roles"; id: string; data: Record<string, string | number | boolean | null>; }
 
 /** Votação mínima válida (livro, seção 8). */
 export const MIN_VOTERS = 3;
+
+/** O Incensário e a Cartomante não descobrem os vilões. */
+export const canDivine = (role: string) => role !== "devil" && role !== "worshipper";
+
+export function divination(role: CharacterRole, players: { role?: CharacterRole; name: string; status: PlayerStatus }[]): string {
+  const holders = players.filter((player) => player.role === role).map((player) => player.name + (player.status === "dead" ? " (morto)" : ""));
+  return holders.length ? `${ROLE_LABELS[role]}: ${holders.join(", ")}.` : `Ninguém na partida é ${ROLE_LABELS[role]}.`;
+}
 
 export const isVillain = (role?: CharacterRole) => role === "devil" || role === "worshipper";
 
@@ -33,7 +43,7 @@ export function planDawn(input: {
   actionId: string;
   players: NightPlayer[];
   turns: NightTurnData[];
-  inventory: Record<string, { skipUsed?: boolean; reviveUsed?: boolean } | undefined>;
+  inventory: Record<string, { item?: GameItem | null; skipUsed?: boolean; reviveUsed?: boolean; shieldRound?: number } | undefined>;
 }): { writes: Write[]; room: Record<string, string | number | object>; winner: Winner | null } {
   const { round, actionId, players, turns, inventory } = input;
   const find = (id?: string | null) => players.find((player) => player.id === id);
@@ -46,11 +56,19 @@ export function planDawn(input: {
   const deaths = new Set<string>();
 
   const protectedIds = new Set(by("protect", "soldier").map((turn) => turn.targetId));
+  // O Escudo usado de dia vale contra qualquer ataque desta noite.
+  const shielded = (id: string) => inventory[id]?.shieldRound === round;
   for (const turn of by("kill", "devil")) {
-    if (alive(turn.targetId) && !protectedIds.has(turn.targetId)) deaths.add(turn.targetId!);
+    if (alive(turn.targetId) && !protectedIds.has(turn.targetId) && !shielded(turn.targetId!)) deaths.add(turn.targetId!);
   }
   const shots = by("shoot", "hunter").filter((turn) => alive(turn.targetId) && turn.targetId !== turn.id);
-  for (const turn of shots) deaths.add(turn.targetId!);
+  for (const turn of shots) if (!shielded(turn.targetId!)) deaths.add(turn.targetId!);
+  // O Terço salva de um ataque, uma vez (não salva do julgamento).
+  for (const id of [...deaths]) {
+    if (inventory[id]?.item !== "rosary") continue;
+    deaths.delete(id);
+    write("inventory", id, { item: null, note: "O Terço salvou você esta noite." });
+  }
 
   // Caçador que errou o Diabo: a vila vota nele automaticamente.
   const coins = new Map(players.map((player) => [player.id, player.coins]));
@@ -65,6 +83,11 @@ export function planDawn(input: {
       continue;
     }
     for (const voter of voters) coins.set(voter.id, coins.get(voter.id)! - 1);
+    if (inventory[turn.id]?.item === "cross") {
+      write("inventory", turn.id, { item: null, note: "A Cruz livrou você do julgamento." });
+      verdicts.push(`${name} atirou e errou, mas a Cruz o livrou do julgamento.`);
+      continue;
+    }
     deaths.add(turn.id);
     verdicts.push(`${name} atirou e errou: a vila votou (${voters.length} votos) e ele foi executado.`);
   }
@@ -85,7 +108,15 @@ export function planDawn(input: {
     revived.add(turn.targetId!);
     // Volta sem moedas e sem itens, e recupera as habilidades (livro, 9.2).
     write("players", turn.targetId!, { status: "alive", coins: 0, revivedRound: round });
-    write("inventory", turn.targetId!, { skipUsed: false, reviveUsed: false });
+    write("inventory", turn.targetId!, { skipUsed: false, reviveUsed: false, kingUsed: false });
+  }
+  for (const turn of by("divine", "fortune_teller")) {
+    const role = turn.targetId as CharacterRole;
+    if (!deaths.has(turn.id) && role in ROLE_LABELS && canDivine(role)) write("inventory", turn.id, { note: divination(role, players) });
+  }
+  for (const turn of by("pick", "hermit")) {
+    const item = turn.targetId as GameItem;
+    if (!deaths.has(turn.id) && turn.options?.includes(item)) write("inventory", turn.id, { item, note: `Você ficou com: ${ITEM_LABELS[item]}.` });
   }
   for (const turn of by("skip", "devil")) write("inventory", turn.id, { skipUsed: true });
 

@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CARD_BACK, cardImage, type PlayableRole } from "../domain/deck";
 import { ROLE_LABELS } from "../domain/game";
 import { getCharacterAbility } from "../domain/characterAbilities";
 import type { TeamMember } from "../services/night";
 
-export default function MyCard({ role, isDead = false, team = [] }: { role: PlayableRole; isDead?: boolean; team?: TeamMember[] }) {
+export default function MyCard({ role, isDead = false, team = [], children }: { role: PlayableRole; isDead?: boolean; team?: TeamMember[]; children?: ReactNode }) {
   // Começa virada para ninguém ao lado ver sem querer.
   const [visible, setVisible] = useState(false);
   const ability = getCharacterAbility(role);
@@ -32,6 +32,7 @@ export default function MyCard({ role, isDead = false, team = [] }: { role: Play
       <p className={isDead ? "card-status-dead" : ""}>{isDead ? "Personagem morto" : visible ? ROLE_LABELS[role] : "Toque na carta para ver"}</p>
       {changed && <p className="card-changed" role="alert">Sua carta mudou!{visible ? ` Agora você é ${ROLE_LABELS[role]}.` : " Toque para ver."}</p>}
       {visible && team.length > 0 && <p className="evil-team">Seu lado: {team.map((member) => `${member.name} (${ROLE_LABELS[member.role]})`).join(", ")}</p>}
+      {visible && children}
       {visible && (
         <section className="character-ability" aria-live="polite">
           <h3>Habilidade</h3>

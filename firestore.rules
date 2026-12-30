@@ -119,7 +119,10 @@ service cloud.firestore {
             || (request.resource.data.item == 'transfer' && request.resource.data.targetId != uid
               && request.resource.data.amount is int && request.resource.data.amount >= 1
               && me().coins >= request.resource.data.amount)
-            || (request.resource.data.item in ['scythe', 'harp', 'handcuffs', 'key']
+            || (request.resource.data.item == 'king' && request.resource.data.targetId == uid && room().round > 1
+              && get(/databases/$(database)/documents/rooms/$(code)/roles/$(uid)).data.role == 'king'
+              && held().get('kingUsed', false) != true)
+            || (request.resource.data.item in ['scythe', 'harp', 'handcuffs', 'key', 'censer', 'shield', 'coin_bag', 'scales']
               && held().item == request.resource.data.item
               && held().get('usedRound', -1) != room().round));
         allow delete: if request.auth != null && room().masterId == request.auth.uid && isGuided();
@@ -165,9 +168,10 @@ service cloud.firestore {
 
         // Efeito de item durante o dia: o Mestre guia move, gasta ou rouba itens.
         allow create, update: if request.auth != null
-          && room().masterId == request.auth.uid && isGuided() && room().phase == 'day'
-          && request.resource.data.keys().hasOnly(['item', 'skipUsed', 'reviveUsed', 'usedRound', 'note'])
+          && room().masterId == request.auth.uid && isGuided() && room().phase in ['day', 'night', 'judgment']
+          && request.resource.data.keys().hasOnly(['item', 'skipUsed', 'reviveUsed', 'usedRound', 'note', 'shieldRound', 'kingUsed'])
           && (request.resource.data.item == null
+            || (resource != null && request.resource.data.item == resource.data.item)
             || request.resource.data.item in room().enabledItems
             || request.resource.data.item == 'handcuffs');
 
@@ -189,7 +193,7 @@ service cloud.firestore {
 
         allow create, update: if request.auth != null
           && room().masterId == request.auth.uid && isGuided()
-          && request.resource.data.keys().hasOnly(['round', 'state', 'role', 'action', 'targetId']);
+          && request.resource.data.keys().hasOnly(['round', 'state', 'role', 'action', 'targetId', 'options']);
 
         allow update: if request.auth != null
           && request.auth.uid == uid
@@ -197,7 +201,7 @@ service cloud.firestore {
           && resource.data.round == room().round
           && resource.data.state == 'open'
           && request.resource.data.state == 'sent'
-          && request.resource.data.action in ['revive', 'protect', 'shoot', 'kill', 'skip', 'swap', 'pass']
+          && request.resource.data.action in ['revive', 'protect', 'shoot', 'kill', 'skip', 'swap', 'divine', 'pick', 'pass']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'action', 'targetId']);
       }
 

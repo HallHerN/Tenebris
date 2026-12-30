@@ -3,7 +3,8 @@ import { FieldValue, type Firestore, type Transaction } from "firebase-admin/fir
 import { dealRoles, PLAYABLE_ROLES, type PlayableRole, type RoleCounts } from "../src/domain/deck";
 import { resolveVote, type RuntimePlayer } from "../src/domain/gameplay";
 import { isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData } from "../src/domain/night";
-import { DISCUSSION_SKIPPED, voteMessage } from "../src/domain/voting";
+import { crossSaved, DISCUSSION_SKIPPED, voteMessage } from "../src/domain/voting";
+import { drawPair } from "../src/domain/itemCards";
 import { planUse, USABLE_ITEMS, type UseRequest } from "../src/domain/items";
 
 export const TURN_MS = 120_000;
@@ -51,7 +52,7 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
     const sub = (group: string, id: string) => roomRef.collection(group).doc(id);
     const update = (data: Data) => tx.update(roomRef, data);
 
-    if (state.uses.length) return use(tx, state, sub, update);
+    if (state.uses.length) return use(tx, state, sub, update, now, random);
     if (room.phase === "lobby") return start(tx, state, sub, update, now);
     if (room.automaticStage === "night_actions") return night(tx, state, sub, update, now, random);
     if (room.automaticStage === "day_dice") return dice(state, update, now);
@@ -65,11 +66,11 @@ type Sub = (group: string, id: string) => FirebaseFirestore.DocumentReference;
 type Update = (data: Data) => void;
 
 /** Um pedido de item por passo; fora do dia ou inválido, é só descartado. */
-function use(tx: Transaction, { room, players, roles, inventory, uses }: State, sub: Sub, update: Update): StepResult {
+function use(tx: Transaction, { room, players, roles, inventory, uses }: State, sub: Sub, update: Update, now: number, random: () => number): StepResult {
   const request = uses[0];
   tx.delete(sub("uses", request.id));
   const plan = room.automaticStage !== "shopping" ? null : planUse({
-    round: room.round, request, inventory,
+    round: room.round, request, inventory, random, enabled: room.enabledItems ?? [],
     players: players.map((player) => ({
       id: player.id, name: player.name, role: roles[player.id], status: player.status,
       coins: player.coins ?? 0, handcuffed: player.handcuffed === true,
@@ -81,6 +82,7 @@ function use(tx: Transaction, { room, players, roles, inventory, uses }: State, 
     announcement: { round: room.round, text: plan.announcement },
     ...(plan.death ? { lastAction: { actionId: `item-${room.round}-${request.id}`, type: "death", targetId: plan.death.id, targetName: plan.death.name, round: room.round } } : {}),
     ...(plan.winner ? { phase: "finished", automaticStage: "finished", winner: plan.winner } : {}),
+    ...(plan.judgment ? { phase: "judgment", automaticStage: "voting", votingClosed: false, stageEndsAt: now + VOTE_MS } : {}),
   });
   return { again: !plan.winner };
 }
@@ -157,7 +159,7 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
   const devils = waiting.filter((player) => roles[player.id] === "devil");
   const next = others.length ? pick(others, random) : devils.length ? pick(devils, random) : undefined;
   if (next) {
-    tx.set(sub("turns", next.id), { round: room.round, state: "open", role: roles[next.id], action: null, targetId: null, deadline: now + TURN_MS });
+    tx.set(sub("turns", next.id), { round: room.round, state: "open", role: roles[next.id], action: null, targetId: null, deadline: now + TURN_MS, ...(roles[next.id] === "hermit" ? { options: drawPair(room.enabledItems ?? [], random) } : {}) });
     if (roles[next.id] === "devil") {
       for (const ally of waiting.filter((player) => roles[player.id] === "worshipper")) pass(ally.id);
     }
@@ -204,7 +206,7 @@ function discussion(tx: Transaction, { room, players, inventory, votes, skips }:
   return { again: true };
 }
 
-function voting(tx: Transaction, { room, players, roles, votes, skips }: State, sub: Sub, update: Update, now: number): StepResult {
+function voting(tx: Transaction, { room, players, roles, votes, skips, inventory }: State, sub: Sub, update: Update, now: number): StepResult {
   const able = players.filter((player) => player.status === "alive" && !player.handcuffed);
   const pending = able.filter((player) => (player.coins ?? 0) >= 1 && !skips.has(player.id) && !votes.some((vote) => vote.voterId === player.id));
   // Encerra quando todos votaram, o tempo acabou, ou nunca haveria 3 votos.
@@ -215,7 +217,10 @@ function voting(tx: Transaction, { room, players, roles, votes, skips }: State, 
     item: null, handcuffed: player.handcuffed === true, actedThisNight: false, usedItemThisTurn: false,
   }));
   const result = resolveVote(runtime, votes);
-  const out = players.find((player) => player.id === result.eliminatedPlayerId);
+  const chosen = players.find((player) => player.id === result.eliminatedPlayerId);
+  const saved = chosen && inventory[chosen.id]?.item === "cross" ? chosen : undefined;
+  const out = saved ? undefined : chosen;
+  if (saved) tx.set(sub("inventory", saved.id), { item: null, note: "A Cruz livrou você do julgamento." }, { merge: true });
   if (out) {
     tx.update(sub("players", out.id), { status: "dead", coins: 0, handcuffed: false });
     tx.set(sub("inventory", out.id), { item: null }, { merge: true });
@@ -230,7 +235,7 @@ function voting(tx: Transaction, { room, players, roles, votes, skips }: State, 
   for (const vote of votes) tx.delete(sub("votes", vote.voterId));
   const winner = winnerOf(runtime.map((player) => (player.id === out?.id ? { ...player, status: "dead" } : player)));
   const skipped = able.filter((player) => skips.has(player.id)).length;
-  const text = voteMessage({ valid: result.valid, votes: votes.length, skips: skipped, eliminated: out?.name });
+  const text = saved ? crossSaved(saved.name) : voteMessage({ valid: result.valid, votes: votes.length, skips: skipped, eliminated: out?.name });
   update({
     ...(winner
       ? { phase: "finished", automaticStage: "finished", votingClosed: true, winner }

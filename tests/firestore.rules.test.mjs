@@ -406,3 +406,21 @@ test("pedido de transferência não passa do saldo, e o Mestre guia a aplica", a
     transaction.delete(doc(master, usePath("p2")));
   }));
 });
+
+test("só o Rei pede julgamento, e a partir do 2º dia", async () => {
+  await seedRoom({ phase: "day", guidedStage: "shopping_discussion", round: 2 });
+  await testEnv.withSecurityRulesDisabled((context) => setDoc(doc(context.firestore(), rolePath("p2")), { role: "king" }));
+  const king = testEnv.authenticatedContext("p2").firestore();
+  const other = testEnv.authenticatedContext("p3").firestore();
+  await assertFails(setDoc(doc(other, usePath("p3")), { round: 2, item: "king", targetId: "p3" }));
+  await assertSucceeds(setDoc(doc(king, usePath("p2")), { round: 2, item: "king", targetId: "p2" }));
+});
+
+test("o Mestre guia grava os efeitos das cartas novas à noite e no julgamento", async () => {
+  await seedRoom({ phase: "night" });
+  const master = testEnv.authenticatedContext("master").firestore();
+  await assertSucceeds(updateDoc(doc(master, inventoryPath("p2")), { item: "harp", note: "Você ficou com: Harpa." }));
+  await assertSucceeds(setDoc(doc(master, `${roomPath}/turns/p2`), { round: 1, state: "open", role: "hermit", action: null, targetId: null, options: ["harp", "scythe"] }));
+  await testEnv.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), roomPath), { phase: "judgment" }));
+  await assertSucceeds(updateDoc(doc(master, inventoryPath("p2")), { item: null, note: "A Cruz livrou você." }));
+});

@@ -29,9 +29,8 @@ export const CHARACTER_ABILITIES: Record<CharacterRole, CharacterAbilityRule> = 
     pending: "Definir quantidade de utilizações e limitações da ressurreição.",
   },
   fortune_teller: {
-    status: "pending",
-    summary: "Descobre a habilidade de outro jogador por meio de mímica direcionada ao Mestre. Não pode identificar o Diabo nem o Adorador.",
-    pending: "Definir como a habilidade funciona e quais informações o Mestre poderá revelar.",
+    status: "defined",
+    summary: "Toda noite, escolha um personagem e descubra quem o tem. Não revela o Diabo nem o Adorador. A resposta aparece na aba Cartas ao amanhecer.",
   },
   soldier: {
     status: "pending",
@@ -44,18 +43,16 @@ export const CHARACTER_ABILITIES: Record<CharacterRole, CharacterAbilityRule> = 
     pending: "Definir como será realizado o julgamento e se existe possibilidade de defesa.",
   },
   king: {
-    status: "pending",
-    summary: "Pode revelar sua identidade e, ao fazê-lo, força um julgamento.",
-    pending: "Confirmar se o julgamento forçado segue todas as regras normais de votação.",
+    status: "defined",
+    summary: "Uma vez, a partir do 2º dia, pode se revelar durante a discussão: a votação abre na hora e a vila vota livremente.",
   },
   joker: {
     status: "defined",
     summary: "Durante a noite, troca de carta com outro jogador, e a troca vale na hora: você assume o personagem dele (até o Diabo) e ele vira Camponês. Se escolher o Adorador, ele continua Adorador e você vira Camponês.",
   },
   hermit: {
-    status: "pending",
-    summary: "Durante a noite, compra duas cartas de item e escolhe uma. O documento também diz que precisa possuir um item para utilizar a habilidade.",
-    pending: "Esclarecer como a exigência de possuir um item funciona junto da compra de duas cartas.",
+    status: "defined",
+    summary: "Toda noite, compra duas cartas de item e pode ficar com uma, mesmo sem ter item.",
   },
   necromancer: {
     status: "defined",

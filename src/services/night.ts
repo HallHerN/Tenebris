@@ -3,10 +3,11 @@ import { auth } from "./firebase";
 import { planDawn, planSwap, type NightActionType, type NightPlayer, type NightTurnData } from "../domain/night";
 import type { PlayableRole } from "../domain/deck";
 import type { GameItem } from "../domain/game";
+import { drawPair } from "../domain/itemCards";
 import { planUse, type UseKind, type UseRequest } from "../domain/items";
 
-export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; role?: PlayableRole; deadline?: number; }
-export interface Inventory { item: GameItem | null; usedRound?: number; note?: string; skipUsed?: boolean; reviveUsed?: boolean; }
+export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; role?: PlayableRole; deadline?: number; options?: GameItem[]; }
+export interface Inventory { item: GameItem | null; usedRound?: number; note?: string; kingUsed?: boolean; shieldRound?: number; skipUsed?: boolean; reviveUsed?: boolean; }
 export interface TeamMember { id: string; name: string; role: PlayableRole; }
 
 const db = () => getFirestore(auth!.app);
@@ -35,9 +36,9 @@ export const watchSkips = (code: string, onData: (skips: Record<string, Skip>) =
 export const submitSkip = (code: string, uid: string, round: number, stage: Skip["stage"]) =>
   setDoc(ref(code, "skips", uid), { round, stage });
 
-export function callPlayers(code: string, round: number, roles: Record<string, PlayableRole>, acting: string[], companions: string[] = []): Promise<void> {
+export function callPlayers(code: string, round: number, roles: Record<string, PlayableRole>, acting: string[], companions: string[] = [], enabled: GameItem[] = []): Promise<void> {
   const batch = writeBatch(db());
-  for (const uid of acting) batch.set(ref(code, "turns", uid), { round, state: "open", role: roles[uid], action: null, targetId: null });
+  for (const uid of acting) batch.set(ref(code, "turns", uid), { round, state: "open", role: roles[uid], action: null, targetId: null, ...(roles[uid] === "hermit" ? { options: drawPair(enabled) } : {}) });
   for (const uid of companions) batch.set(ref(code, "turns", uid), { round, state: "done", role: roles[uid], action: "pass", targetId: null });
   return batch.commit();
 }
@@ -120,6 +121,7 @@ export async function applyUse(code: string, userId: string): Promise<void> {
         coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true,
       })),
       inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
+      enabled: room.enabledItems ?? [],
     });
     transaction.delete(ref(code, "uses", userId));
     if (!plan) return;
@@ -129,6 +131,7 @@ export async function applyUse(code: string, userId: string): Promise<void> {
       announcement: { round: room.round, text: plan.announcement },
       ...(plan.death ? { lastAction: { actionId: `item-${crypto.randomUUID()}`, type: "death", targetId: plan.death.id, targetName: plan.death.name, round: room.round } } : {}),
       ...(plan.winner ? { phase: "finished", guidedStage: null, winner: plan.winner } : {}),
+      ...(plan.judgment ? { phase: "judgment", guidedStage: null, votingClosed: false } : {}),
     });
   });
 }

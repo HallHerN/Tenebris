@@ -1,13 +1,13 @@
-import { winnerOf, type NightPlayer, type Winner } from "./night";
-import type { GameItem } from "./game";
+import { canDivine, divination, winnerOf, type NightPlayer, type Winner } from "./night";
+import { ROLE_LABELS, type CharacterRole, type GameItem } from "./game";
 
 /** O que um jogador pede durante o dia: usar o item ou pagar para tirar uma algema. */
-export type UseKind = "scythe" | "harp" | "handcuffs" | "key" | "release" | "transfer";
+export type UseKind = "scythe" | "harp" | "handcuffs" | "key" | "censer" | "shield" | "coin_bag" | "scales" | "king" | "release" | "transfer";
 export interface UseRequest { id: string; round: number; item: UseKind; targetId: string; amount?: number; }
 export const RELEASE_COST = 4;
-export const USABLE_ITEMS: GameItem[] = ["scythe", "harp", "handcuffs", "key"];
+export const USABLE_ITEMS: GameItem[] = ["scythe", "harp", "handcuffs", "key", "censer", "shield", "coin_bag", "scales"];
 
-export interface Held { item?: GameItem | null; usedRound?: number; }
+export interface Held { item?: GameItem | null; usedRound?: number; kingUsed?: boolean; }
 export interface ItemWrite { group: "players" | "inventory"; id: string; data: Record<string, string | number | boolean | null>; }
 
 export interface UsePlan {
@@ -15,12 +15,16 @@ export interface UsePlan {
   announcement: string | null;
   death: NightPlayer | null;
   winner: Winner | null;
+  /** O Rei se revelou: abre a votação agora. */
+  judgment?: boolean;
 }
 
 /** Quem pode ser alvo de cada uso. A Chave vale em algemados (até você) ou para roubar um vivo. */
 export function canTarget(kind: UseKind, user: { id: string }, target: { id: string; status: string; handcuffed: boolean }): boolean {
   if (kind === "harp") return target.status === "dead";
   if (target.status !== "alive") return false;
+  if (kind === "coin_bag" || kind === "king") return target.id === user.id;
+  if (kind === "shield" || kind === "scales") return target.id !== user.id;
   if (kind === "release") return target.handcuffed;
   if (kind === "transfer") return target.id !== user.id;
   if (kind === "key") return target.handcuffed || target.id !== user.id;
@@ -31,17 +35,28 @@ export function canTarget(kind: UseKind, user: { id: string }, target: { id: str
 /** Devolve null quando o pedido não vale mais (alvo mudou, item já usado etc.). */
 export function planUse(input: {
   round: number; request: UseRequest; players: NightPlayer[]; inventory: Record<string, Held | undefined>;
+  /** Itens da partida (para a Balança) e sorteio. */
+  enabled?: GameItem[]; random?: () => number;
 }): UsePlan | null {
-  const { round, request, players, inventory } = input;
+  const { round, request, players, inventory, enabled = [], random = Math.random } = input;
   const user = players.find((player) => player.id === request.id);
-  const target = players.find((player) => player.id === request.targetId);
+  // No Incensário o "alvo" é um personagem, não um jogador.
+  const target = request.item === "censer" ? user : players.find((player) => player.id === request.targetId);
   const kind = request.item;
-  if (!user || !target || request.round !== round || user.status !== "alive" || !canTarget(kind, user, target)) return null;
+  if (!user || !target || request.round !== round || user.status !== "alive" || (kind !== "censer" && !canTarget(kind, user, target))) return null;
   // Algemado só consegue se libertar: com a própria Chave ou pagando.
   if (user.handcuffed && !(target.id === user.id && (kind === "key" || kind === "release"))) return null;
 
   const writes: ItemWrite[] = [];
   const plan: UsePlan = { writes, announcement: null, death: null, winner: null };
+  if (kind === "king") {
+    // Sem votação na 1ª rodada (ainda não há discussão).
+    if (user.role !== "king" || round < 2 || inventory[user.id]?.kingUsed) return null;
+    writes.push({ group: "inventory", id: user.id, data: { kingUsed: true } });
+    plan.judgment = true;
+    plan.announcement = `${user.name} revelou ser o Rei e exige um julgamento.`;
+    return plan;
+  }
   if (kind === "release") {
     if (user.coins < RELEASE_COST) return null;
     writes.push({ group: "players", id: user.id, data: { coins: user.coins - RELEASE_COST } });
@@ -64,6 +79,40 @@ export function planUse(input: {
   const mine: ItemWrite["data"] = { item: null, usedRound: round };
   writes.push({ group: "inventory", id: user.id, data: mine });
 
+  if (kind === "censer") {
+    const role = request.targetId as CharacterRole;
+    if (!(role in ROLE_LABELS) || !canDivine(role)) return null;
+    mine.note = divination(role, players);
+    return plan;
+  }
+  if (kind === "shield") {
+    writes.push({ group: "inventory", id: target.id, data: { shieldRound: round } });
+    mine.note = `${target.name} está protegido pelo Escudo nesta noite.`;
+    return plan;
+  }
+  if (kind === "coin_bag") {
+    const amount = random() < 0.5 ? 3 : 4;
+    writes.push({ group: "players", id: user.id, data: { coins: Math.min(5, user.coins + amount) } });
+    mine.note = `O Saco tinha ${amount} moedas (o limite é 5).`;
+    return plan;
+  }
+  if (kind === "scales") {
+    const old = inventory[target.id]?.item ?? null;
+    if (!old) {
+      mine.note = `${target.name} não tinha item. A Balança foi gasta.`;
+      return plan;
+    }
+    const pile = enabled.filter((item) => item !== old && item !== "handcuff_release");
+    const next = pile.length ? pile[Math.floor(random() * pile.length)] : null;
+    writes.push({ group: "inventory", id: target.id, data: { item: next, note: "A Balança obrigou você a trocar de item." } });
+    mine.note = `${target.name} teve de trocar de item.`;
+    return plan;
+  }
+  if (kind === "scythe" && inventory[target.id]?.item === "rosary") {
+    writes.push({ group: "inventory", id: target.id, data: { item: null, note: "O Terço salvou você." } });
+    plan.announcement = `${target.name} foi salvo pelo Terço.`;
+    return plan;
+  }
   if (kind === "scythe") {
     writes.push({ group: "players", id: target.id, data: { status: "dead", coins: 0, handcuffed: false } });
     writes.push({ group: "inventory", id: target.id, data: { item: null } });
@@ -72,7 +121,7 @@ export function planUse(input: {
   } else if (kind === "harp") {
     // Volta sem moedas e sem itens, com as habilidades de novo (livro, 9.2).
     writes.push({ group: "players", id: target.id, data: { status: "alive", coins: 0 } });
-    writes.push({ group: "inventory", id: target.id, data: { item: null, skipUsed: false, reviveUsed: false } });
+    writes.push({ group: "inventory", id: target.id, data: { item: null, skipUsed: false, reviveUsed: false, kingUsed: false } });
     plan.announcement = `A Harpa tocou: ${target.name} voltou à vida.`;
   } else if (kind === "handcuffs") {
     writes.push({ group: "players", id: target.id, data: { handcuffed: true } });

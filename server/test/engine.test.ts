@@ -198,3 +198,60 @@ test("no Mestre IA, moedas passam de um jogador a outro sem ultrapassar 5", asyn
   await advance();
   assert.equal((await get("/players/p1")).coins, 2);
 });
+
+const dayTwo = async () => {
+  await advance();
+  await room.update({ round: 2, phase: "day", automaticStage: "shopping", stageEndsAt: now + 300_000 });
+};
+
+test("o Rei que se revela abre a votação na hora", async () => {
+  await dayTwo();
+  await room.collection("roles").doc("p1").set({ role: "king" });
+  await room.collection("uses").doc("p1").set({ round: 2, item: "king", targetId: "p1" });
+  await step(db, "IAIAIA", now);
+  assert.equal((await get("")).automaticStage, "voting");
+  assert.match((await get("")).announcement.text, /Rei/);
+});
+
+test("a Cruz livra do julgamento e é gasta", async () => {
+  await advance();
+  await room.update({ round: 2, phase: "judgment", automaticStage: "voting", stageEndsAt: now + 1000 });
+  for (const id of ids) await room.collection("players").doc(id).update({ coins: 2 });
+  await room.collection("inventory").doc("p2").set({ item: "cross" });
+  for (const id of ["p1", "p3", "p4"]) await room.collection("votes").doc(id).set({ voterId: id, targetId: "p2" });
+  now += 1001;
+  await step(db, "IAIAIA", now);
+  assert.equal((await get("/players/p2")).status, "alive");
+  assert.equal((await get("/inventory/p2")).item, null);
+  assert.match((await get("")).announcement.text, /Cruz/);
+});
+
+for (const [item, saved] of [["rosary", "o Terço"], ["shield", "o Escudo"]]) {
+  test(`à noite, ${saved} salva do Diabo`, async () => {
+    await nightWith(["devil", "peasant", "peasant", "peasant", "peasant"]);
+    const current = (await get("")).round;
+    await room.collection("inventory").doc("p2").set(item === "rosary" ? { item } : { item: null, shieldRound: current });
+    for (let turn; (turn = (await advance(), await openTurn())).id !== "p1";) {
+      await turn.ref.update({ state: "sent", action: "pass", targetId: null });
+    }
+    await (await openTurn()).ref.update({ state: "sent", action: "kill", targetId: "p2" });
+    await advance();
+    assert.equal((await get("/players/p2")).status, "alive");
+  });
+}
+
+test("Cartomante descobre ao amanhecer e o Eremita fica com a carta escolhida", async () => {
+  await nightWith(["fortune_teller", "hermit", "devil", "peasant", "peasant"]);
+  await room.update({ enabledItems: ["harp", "scythe", "key"] });
+  let chosen = "";
+  for (let turn; (turn = (await advance(), await openTurn())).id !== "p3";) {
+    const data = turn.data();
+    if (turn.id === "p2") chosen = data.options[1];
+    const action = turn.id === "p1" ? ["divine", "hermit"] : turn.id === "p2" ? ["pick", chosen] : ["pass", null];
+    await turn.ref.update({ state: "sent", action: action[0], targetId: action[1] });
+  }
+  await (await openTurn()).ref.update({ state: "sent", action: "skip", targetId: null });
+  await advance();
+  assert.match((await get("/inventory/p1")).note, /p2/);
+  assert.equal((await get("/inventory/p2")).item, chosen);
+});

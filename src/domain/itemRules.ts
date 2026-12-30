@@ -1,6 +1,6 @@
 import type { GameItem } from "./game";
 
-export type ItemRuleStatus = "defined" | "pending";
+export type ItemRuleStatus = "defined" | "passive" | "pending";
 
 export interface ItemRule {
   status: ItemRuleStatus;
@@ -31,15 +31,19 @@ export const ITEM_RULES: Record<GameItem, ItemRule> = {
     summary: "Uso único. Em alvo algemado, liberta e transfere a Algema para quem usou a Chave. Em alvo não algemado, rouba o item que ele possui. A Chave é descartada.",
   },
   censer: {
-    status: "pending",
-    summary: "Permite descobrir a carta de alguém por meio de mímica.",
-    pending: "Definir quem recebe a informação e como a mímica será realizada.",
+    status: "defined",
+    summary: "Escolha um personagem e descubra quem o tem. Não revela o Diabo nem o Adorador.",
   },
   spirit_board: {
     status: "pending",
     summary: "Permite que um jogador morto fale durante o dia.",
     pending: "Definir duração, alcance e limitações da comunicação.",
   },
+  shield: { status: "defined", summary: "Use em outra pessoa: ela fica protegida da morte durante a próxima noite." },
+  rosary: { status: "passive", summary: "Salva você de uma morte, uma vez. É usado sozinho. Não salva do julgamento." },
+  coin_bag: { status: "defined", summary: "Dá 3 ou 4 moedas, por sorte, até o limite de 5." },
+  scales: { status: "defined", summary: "Obriga alguém a trocar o item que tem por outro sorteado." },
+  cross: { status: "passive", summary: "Livra você do julgamento, uma vez. É usada sozinha." },
   handcuff_release: {
     status: "pending",
     summary: "Item original associado à libertação da Algema, com custo histórico de 4 moedas.",

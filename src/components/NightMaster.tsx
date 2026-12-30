@@ -1,10 +1,10 @@
-import { ROLE_LABELS } from "../domain/game";
+import { ITEM_LABELS, ROLE_LABELS, type GameItem } from "../domain/game";
 import type { PlayableRole } from "../domain/deck";
 import { isVillain } from "../domain/night";
 import type { Turn } from "../services/night";
 import type { RoomPlayer } from "../services/rooms";
 
-const ACTION_TEXT = { revive: "reviver", protect: "proteger", shoot: "atirar em", kill: "assassinar", skip: "não matar", swap: "trocar com", pass: "não agir" };
+const ACTION_TEXT = { revive: "reviver", protect: "proteger", shoot: "atirar em", kill: "assassinar", skip: "não matar", swap: "trocar com", divine: "descobrir", pick: "ficar com", pass: "não agir" };
 
 export default function NightMaster({ players, roles, turns, round, busy, onCall, onSkip }: {
   players: RoomPlayer[]; roles: Record<string, PlayableRole>; turns: Record<string, Turn>; round: number; busy: boolean;
@@ -23,7 +23,9 @@ export default function NightMaster({ players, roles, turns, round, busy, onCall
     if (!turn) return <button type="button" className="call-button" disabled={busy || locked} onClick={onFirstCall}>Chamar</button>;
     if (turn.state === "open") return <button type="button" className="link-button" disabled={busy} onClick={() => onSkip(player.id)}>Aguardando · pular</button>;
     if (turn.state === "sent") {
-      const target = players.find((item) => item.id === turn.targetId)?.name;
+      const target = turn.action === "divine" ? ROLE_LABELS[turn.targetId as PlayableRole]
+        : turn.action === "pick" ? ITEM_LABELS[turn.targetId as GameItem]
+        : players.find((item) => item.id === turn.targetId)?.name;
       return <span className="role-tag">✓ {turn.action && ACTION_TEXT[turn.action]} {target}</span>;
     }
     return <span className="role-tag">✓ Feito</span>;

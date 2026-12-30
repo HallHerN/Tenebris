@@ -2,7 +2,7 @@ import {
   collection, deleteDoc, deleteField, doc, getDoc, getDocs, getFirestore, onSnapshot, orderBy, query,
   runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type Transaction,
 } from "firebase/firestore";
-import { voteMessage } from "../domain/voting";
+import { voteMessage, crossSaved } from "../domain/voting";
 import { drawItem } from "../domain/itemCards";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
@@ -291,11 +291,11 @@ export async function resolveRoomVote(code: string): Promise<void> {
     if (room.votingClosed !== true) transaction.update(roomRef(code), { votingClosed: true });
   });
 
-  const listed = await Promise.all(["players", "roles", "votes", "skips"].map((group) => getDocs(collection(db(), "rooms", code, group))));
+  const listed = await Promise.all(["players", "roles", "votes", "skips", "inventory"].map((group) => getDocs(collection(db(), "rooms", code, group))));
   await runTransaction(db(), async (transaction) => {
     const room = (await transaction.get(roomRef(code))).data() as RoomInfo | undefined;
     if (!room || room.phase !== "judgment") return;
-    const [players, roles, votes, skips] = await Promise.all(listed.map((snapshot) => Promise.all(snapshot.docs.map((item) => transaction.get(item.ref)))));
+    const [players, roles, votes, skips, inventory] = await Promise.all(listed.map((snapshot) => Promise.all(snapshot.docs.map((item) => transaction.get(item.ref)))));
     const roleOf = Object.fromEntries(roles.filter((item) => item.exists()).map((item) => [item.id, item.data()!.role as PlayableRole]));
     const runtime = players.filter((item) => item.exists()).map((item) => {
       const data = item.data()!;
@@ -309,7 +309,10 @@ export async function resolveRoomVote(code: string): Promise<void> {
     const cast = votes.filter((item) => item.exists()).map((item) => ({ voterId: item.id, targetId: item.data()!.targetId as string }));
     const skipped = skips.filter((item) => item.exists() && item.data()!.round === room.round && item.data()!.stage === "voting").length;
     const result = resolveVote(runtime, cast);
-    const out = runtime.find((player) => player.id === result.eliminatedPlayerId);
+    const chosen = runtime.find((player) => player.id === result.eliminatedPlayerId);
+    const saved = chosen && inventory.find((item) => item.id === chosen.id)?.data()?.item === "cross" ? chosen : undefined;
+    const out = saved ? undefined : chosen;
+    if (saved) transaction.update(inventoryRef(code, saved.id), { item: null, note: "A Cruz livrou você do julgamento." });
     if (out) {
       transaction.update(playerRef(code, out.id), { status: "dead", coins: 0, handcuffed: false });
       transaction.update(inventoryRef(code, out.id), { item: null });
@@ -326,7 +329,7 @@ export async function resolveRoomVote(code: string): Promise<void> {
     transaction.update(roomRef(code), {
       ...(winner ? { phase: "finished", winner, votingClosed: true } : { phase: "night", votingClosed: false }),
       guidedStage: null,
-      announcement: { round: room.round, text: voteMessage({ valid: result.valid, votes: cast.length, skips: skipped, eliminated: out?.name }) },
+      announcement: { round: room.round, text: saved ? crossSaved(saved.name) : voteMessage({ valid: result.valid, votes: cast.length, skips: skipped, eliminated: out?.name }) },
       ...(out ? { lastAction: { actionId, type: "death", targetId: out.id, targetName: out.name, round: room.round } } : {}),
     });
   });
