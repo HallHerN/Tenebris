@@ -151,19 +151,15 @@ test("jogador não pode alterar o papel secreto de outro jogador", async () => {
 test("compras são permitidas ao mesmo tempo que a discussão, depois das rolagens", async () => {
   await seedRoom({ phase: "day", guidedStage: "shopping_discussion" });
   const db = testEnv.authenticatedContext("p2").firestore();
-  const batch = writeBatch(db);
-  batch.update(doc(db, playerPath("p2")), { coins: 0 });
-  batch.update(doc(db, inventoryPath("p2")), { item: "harp" });
-  await assertSucceeds(batch.commit());
+  await testEnv.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), playerPath("p2")), { coins: 3 }));
+  await assertSucceeds(setDoc(doc(db, usePath("p2")), { round: 1, item: "buy", targetId: "p2" }));
 });
 
 test("compras não são permitidas enquanto os jogadores ainda estão rolando o D4", async () => {
   await seedRoom({ phase: "day", guidedStage: "day_dice" });
   const db = testEnv.authenticatedContext("p2").firestore();
-  const batch = writeBatch(db);
-  batch.update(doc(db, playerPath("p2")), { coins: 0 });
-  batch.update(doc(db, inventoryPath("p2")), { item: "harp" });
-  await assertFails(batch.commit());
+  await testEnv.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), playerPath("p2")), { coins: 3 }));
+  await assertFails(setDoc(doc(db, usePath("p2")), { round: 1, item: "buy", targetId: "p2" }));
 });
 
 

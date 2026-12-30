@@ -1,3 +1,5 @@
+import { sitsOutNight } from "../../src/domain/night";
+import { planUse } from "../../src/domain/items";
 import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp } from "firebase-admin/app";
@@ -284,4 +286,16 @@ test("carta usada é descartada e não volta para a pilha", async () => {
   assert.equal((await get("/inventory/p1")).item, null);
   assert.equal((await get("/inventory/p2")).item, "harp");
   assert.deepEqual((await get("/pile/stock")).counts, { harp: 0, scales: 0, shield: 1 });
+});
+
+test("o Diabo algemado perde uma noite e não usa itens", () => {
+  const devil = { handcuffed: true, handcuffedRound: 2 };
+  assert.equal(sitsOutNight(devil, "devil", 2), true);
+  assert.equal(sitsOutNight(devil, "devil", 3), false);
+  assert.equal(sitsOutNight(devil, "soldier", 3), true);
+  const plan = planUse({
+    round: 3, request: { id: "d", round: 3, item: "key", targetId: "d" }, inventory: { d: { item: "key" } },
+    players: [{ id: "d", name: "D", role: "devil", status: "alive", coins: 0, handcuffed: true }],
+  });
+  assert.equal(plan, null);
 });

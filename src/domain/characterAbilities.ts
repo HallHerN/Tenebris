@@ -16,8 +16,7 @@ export interface CharacterAbilityRule {
 export const CHARACTER_ABILITIES: Record<CharacterRole, CharacterAbilityRule> = {
   devil: {
     status: "defined",
-    summary: "Escolhe um jogador para eliminar durante a noite. Deve atacar obrigatoriamente, mas pode deixar de matar uma única vez durante toda a partida. Se estiver algemado, fica obrigatoriamente uma rodada sem matar e seus itens ficam bloqueados.",
-    pending: "Definir se pode voltar a atacar após essa rodada mesmo continuando algemado.",
+    summary: "Escolhe um jogador para eliminar durante a noite. Deve atacar obrigatoriamente, mas pode deixar de matar uma única vez durante toda a partida. Se for algemado, fica uma rodada sem matar e depois volta a matar, mesmo ainda algemado. Enquanto estiver algemado, não usa itens.",
   },
   worshipper: {
     status: "no_special_ability",

@@ -67,7 +67,7 @@ async function withTable(
       players: players.filter((item) => item.exists()).map((item) => ({
         id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roleOf[item.id],
         status: item.data()!.status === "dead" ? "dead" : "alive",
-        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true,
+        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true, handcuffedRound: item.data()!.handcuffedRound,
       })),
       turns: turns.filter((item) => item.exists()).map((item) => ({ id: item.id, ...(item.data() as Turn) })),
       inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
@@ -126,7 +126,7 @@ export async function applyUse(code: string, userId: string): Promise<void> {
       players: players.filter((item) => item.exists()).map((item) => ({
         id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roleOf[item.id],
         status: item.data()!.status === "dead" ? "dead" : "alive",
-        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true,
+        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true, handcuffedRound: item.data()!.handcuffedRound,
       })),
       inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
       pile: stored ?? pileFrom(room.enabledItems),

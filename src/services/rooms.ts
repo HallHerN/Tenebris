@@ -38,6 +38,7 @@ export interface RoomPlayer {
   status?: "alive" | "dead";
   revivedRound?: number | null;
   handcuffed?: boolean;
+  handcuffedRound?: number;
   diceRoll?: number | null;
   diceRound?: number | null;
 }
@@ -189,6 +190,7 @@ export function watchPlayers(code: string, onData: (players: RoomPlayer[]) => vo
     status: item.data().status === "dead" ? "dead" : "alive",
     revivedRound: typeof item.data().revivedRound === "number" ? item.data().revivedRound : null,
     handcuffed: item.data().handcuffed === true,
+    handcuffedRound: item.data().handcuffedRound,
     diceRoll: typeof item.data().diceRoll === "number" ? item.data().diceRoll : null,
     diceRound: typeof item.data().diceRound === "number" ? item.data().diceRound : null,
   }))), onError);

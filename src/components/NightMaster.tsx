@@ -1,6 +1,6 @@
 import { ITEM_LABELS, ROLE_LABELS, type GameItem } from "../domain/game";
 import type { PlayableRole } from "../domain/deck";
-import { isVillain } from "../domain/night";
+import { isVillain, sitsOutNight } from "../domain/night";
 import type { Turn } from "../services/night";
 import type { RoomPlayer } from "../services/rooms";
 
@@ -11,7 +11,7 @@ export default function NightMaster({ players, roles, turns, round, busy, onCall
   onCall: (acting: string[], companions?: string[]) => void;
   onSkip: (uid: string) => void;
 }) {
-  const active = players.filter((player) => player.status !== "dead" && !player.handcuffed);
+  const active = players.filter((player) => player.status !== "dead" && !sitsOutNight(player, roles[player.id], round));
   const current = (uid: string) => (turns[uid]?.round === round ? turns[uid] : undefined);
   const others = active.filter((player) => !isVillain(roles[player.id]));
   const devils = active.filter((player) => roles[player.id] === "devil");

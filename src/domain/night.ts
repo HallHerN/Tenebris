@@ -4,7 +4,11 @@ import { ITEM_LABELS, ROLE_LABELS, type CharacterRole, type GameItem, type Playe
 export type NightActionType = "revive" | "protect" | "shoot" | "kill" | "skip" | "swap" | "divine" | "pick" | "pass";
 export type Winner = "heroes" | "villains";
 
-export interface NightPlayer { id: string; name: string; role: CharacterRole; status: PlayerStatus; coins: number; handcuffed: boolean; }
+export interface NightPlayer { id: string; name: string; role: CharacterRole; status: PlayerStatus; coins: number; handcuffed: boolean; handcuffedRound?: number; }
+
+/** Algemado não age à noite. O Diabo perde só a noite em que foi algemado (livro, 6.3). */
+export const sitsOutNight = (player: { handcuffed?: boolean; handcuffedRound?: number }, role: string | undefined, round: number): boolean =>
+  player.handcuffed === true && !(role === "devil" && (player.handcuffedRound ?? -1) < round);
 /** `role` é o personagem no momento da chamada: uma troca do Coringa não anula o que já foi escolhido. */
 export interface TurnData {
   round: number; state: "open" | "sent" | "done"; role?: CharacterRole;

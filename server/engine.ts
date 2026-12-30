@@ -2,7 +2,7 @@
 import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { dealRoles, PLAYABLE_ROLES, type PlayableRole, type RoleCounts } from "../src/domain/deck";
 import { resolveVote, type RuntimePlayer } from "../src/domain/gameplay";
-import { isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData } from "../src/domain/night";
+import { isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData, sitsOutNight } from "../src/domain/night";
 import { crossSaved, DISCUSSION_SKIPPED, voteMessage } from "../src/domain/voting";
 import { drawPair, pileFrom, type Pile } from "../src/domain/itemCards";
 import { planUse, USABLE_ITEMS, type UseRequest } from "../src/domain/items";
@@ -79,7 +79,7 @@ function use(tx: Transaction, { room, players, roles, inventory, uses, pile }: S
     round: room.round, request, inventory, random, pile,
     players: players.map((player) => ({
       id: player.id, name: player.name, role: roles[player.id], status: player.status,
-      coins: player.coins ?? 0, handcuffed: player.handcuffed === true,
+      coins: player.coins ?? 0, handcuffed: player.handcuffed === true, handcuffedRound: player.handcuffedRound,
     })),
   });
   if (!plan) return { again: true };
@@ -130,7 +130,7 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
   const pass = (id: string) => tx.set(sub("turns", id), { round: room.round, state: "done", role: roles[id], action: "pass", targetId: null });
   const table = (): NightPlayer[] => players.map((player) => ({
     id: player.id, name: player.name, role: roles[player.id], status: player.status,
-    coins: player.coins ?? 0, handcuffed: player.handcuffed === true,
+    coins: player.coins ?? 0, handcuffed: player.handcuffed === true, handcuffedRound: player.handcuffedRound,
   }));
 
   const sent = current.find((turn) => turn.state === "sent");
@@ -161,7 +161,7 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
     return { again: true };
   }
 
-  const waiting = players.filter((player) => player.status === "alive" && !player.handcuffed
+  const waiting = players.filter((player) => player.status === "alive" && !sitsOutNight(player as { handcuffed?: boolean; handcuffedRound?: number }, roles[player.id], room.round)
     && !current.some((turn) => turn.id === player.id));
   const others = waiting.filter((player) => !isVillain(roles[player.id]));
   const devils = waiting.filter((player) => roles[player.id] === "devil");
@@ -223,7 +223,7 @@ function voting(tx: Transaction, { room, players, roles, votes, skips, inventory
 
   const runtime: RuntimePlayer[] = players.map((player) => ({
     id: player.id, name: player.name, role: roles[player.id], status: player.status, coins: player.coins ?? 0,
-    item: null, handcuffed: player.handcuffed === true, actedThisNight: false, usedItemThisTurn: false,
+    item: null, handcuffed: player.handcuffed === true, handcuffedRound: player.handcuffedRound, actedThisNight: false, usedItemThisTurn: false,
   }));
   const result = resolveVote(runtime, votes);
   const chosen = players.find((player) => player.id === result.eliminatedPlayerId);

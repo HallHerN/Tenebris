@@ -49,6 +49,8 @@ export function planUse(input: {
   const kind = request.item;
   if (!user || !target || request.round !== round || user.status !== "alive" || (kind !== "censer" && !canTarget(kind, user, target))) return null;
   // Algemado só consegue se libertar: com a própria Chave ou pagando.
+  // O Diabo algemado não usa item nenhum, nem a Chave em si mesmo.
+  if (user.handcuffed && user.role === "devil" && kind !== "release") return null;
   if (user.handcuffed && !(target.id === user.id && (kind === "key" || kind === "release"))) return null;
 
   const writes: ItemWrite[] = [];
@@ -145,7 +147,7 @@ export function planUse(input: {
     writes.push({ group: "inventory", id: target.id, data: { item: null, skipUsed: false, reviveUsed: false, kingUsed: false } });
     plan.announcement = `A Harpa tocou: ${target.name} voltou à vida.`;
   } else if (kind === "handcuffs") {
-    writes.push({ group: "players", id: target.id, data: { handcuffed: true } });
+    writes.push({ group: "players", id: target.id, data: { handcuffed: true, handcuffedRound: round } });
     plan.announcement = `${target.name} foi algemado.`;
   } else if (target.handcuffed) {
     writes.push({ group: "players", id: target.id, data: { handcuffed: false } });

@@ -17,7 +17,7 @@ import WinnerBanner from "./WinnerBanner";
 import { DISCUSSION_SKIPPED } from "../domain/voting";
 import { useKeepMasterAwake } from "../services/aiMaster";
 import NightMaster from "./NightMaster";
-import { isVillain } from "../domain/night";
+import { isVillain, sitsOutNight } from "../domain/night";
 import {
   applySwap, applyUse, callPlayers, submitUse, watchMyUse, watchPile, watchUses, resolveDawn, skipTurn, submitSkip, submitTurn, watchSkips, watchEvilTeam, watchInventory, watchTurns,
   type Inventory, type Skip, type TeamMember, type Turn,
@@ -249,7 +249,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const night = started && room.phase === "night";
   const guidedMaster = isAdmin && mode === "guided";
   // Só amanhece quando todos os vivos já fizeram a sua escolha.
-  const nightPending = players.some((player) => player.status === "alive" && !player.handcuffed
+  const nightPending = players.some((player) => player.status === "alive" && !sitsOutNight(player, roles[player.id], room.round)
     && !(turns[player.id]?.round === room.round && (turns[player.id].state === "done"
       || (turns[player.id].state === "sent" && turns[player.id].action !== "swap"))));
   const discussionStart = typeof room.discussionStartedAt === "number" ? room.discussionStartedAt : room.discussionStartedAt?.toMillis?.();
@@ -262,7 +262,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   const hasCards = started && Boolean(currentRole);
   const view = !started ? "lobby" : tab === "cards" && !hasCards ? "now" : tab;
-  const usable = myItem && USABLE_ITEMS.includes(myItem) ? myItem as Exclude<UseKind, "release" | "transfer" | "king" | "buy"> : null;
+  const usable = myItem && USABLE_ITEMS.includes(myItem) && !(me?.handcuffed && currentRole === "devil") ? myItem as Exclude<UseKind, "release" | "transfer" | "king" | "buy"> : null;
   const useStage = shoppingOpen && me && me.status === "alive";
   const use = (kind: UseKind, targetId: string, amount?: number) => run(async () => {
     await submitUse(code, user.uid, room.round, kind, targetId, amount);
@@ -324,7 +324,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       {(mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion") && room.round > 1 && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
 
-      {night && me && currentRole && me.status === "alive" && !me.handcuffed && myTurn?.state === "open" && (
+      {night && me && currentRole && me.status === "alive" && !sitsOutNight(me, currentRole, room.round) && myTurn?.state === "open" && (
         <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true} reviveUsed={inventory[user.uid]?.reviveUsed === true} options={myTurn.options}
           onSubmit={(action, targetId) => run(() => submitTurn(code, user.uid, action, targetId))} />
       )}
