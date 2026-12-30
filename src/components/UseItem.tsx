@@ -19,7 +19,7 @@ const TEXT: Record<Exclude<UseKind, "release" | "transfer" | "king" | "coin_bag"
 export const DIVINABLE = PLAYABLE_ROLES.filter(canDivine).map((role) => ({ id: role, name: ROLE_LABELS[role] }));
 
 export default function UseItem({ item, me, players, busy, onUse }: {
-  item: Exclude<UseKind, "release" | "transfer" | "king">; me: RoomPlayer; players: RoomPlayer[]; busy: boolean;
+  item: Exclude<UseKind, "release" | "transfer" | "king" | "buy">; me: RoomPlayer; players: RoomPlayer[]; busy: boolean;
   onUse: (targetId: string) => void;
 }) {
   const [target, setTarget] = useState("");
