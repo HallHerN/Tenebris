@@ -262,7 +262,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   const hasCards = started && Boolean(currentRole);
   const view = !started ? "lobby" : tab === "cards" && !hasCards ? "now" : tab;
-  const usable = myItem && USABLE_ITEMS.includes(myItem) ? myItem as Exclude<UseKind, "release" | "transfer" | "king"> : null;
+  const usable = myItem && USABLE_ITEMS.includes(myItem) ? myItem as Exclude<UseKind, "release" | "transfer" | "king" | "buy"> : null;
   const useStage = shoppingOpen && me && me.status === "alive";
   const use = (kind: UseKind, targetId: string, amount?: number) => run(async () => {
     await submitUse(code, user.uid, room.round, kind, targetId, amount);
