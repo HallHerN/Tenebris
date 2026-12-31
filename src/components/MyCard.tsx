@@ -19,7 +19,8 @@ export default function MyCard({ role, isDead = false, team = [], children }: { 
     <div className="my-card">
       <button className={isDead ? "my-card-button is-dead" : "my-card-button"} type="button" onClick={() => { setVisible((value) => !value); setChanged(false); }} aria-label={visible ? "Esconder minha carta" : "Ver minha carta"}>
         <span className="card-art-wrap">
-          <img src={visible ? cardImage(role) : CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
+          <img src={(visible && cardImage(role)) || CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
+          {visible && !cardImage(role) && <strong className="card-name">{ROLE_LABELS[role]}</strong>}
           {isDead && (
             <span className="death-stamp" aria-label="Personagem morto">
               <span className="death-sigil" aria-hidden="true">✕</span>

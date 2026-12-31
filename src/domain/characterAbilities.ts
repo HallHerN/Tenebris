@@ -55,12 +55,11 @@ export const CHARACTER_ABILITIES: Record<CharacterRole, CharacterAbilityRule> = 
   },
   necromancer: {
     status: "defined",
-    summary: "Substitui o Adorador na configuração em que estiver ativo (não deve coexistir com ele), transforma um jogador morto em Esqueleto e acorda junto com o Diabo.",
+    summary: "Um tipo de Adorador: joga do lado do Diabo e substitui o Adorador na partida. Uma única vez, à noite, escolha alguém já morto para se levantar como Esqueleto ao amanhecer.",
   },
   skeleton: {
-    status: "in_development",
-    summary: "É criado pela habilidade do Necromante.",
-    pending: "Identidade, habilidades, limitações e condições específicas ainda precisam ser definidas.",
+    status: "defined",
+    summary: "Todos sabem que você é um Esqueleto. Você joga do lado do Necromante: vota, incomoda e pode mentir nas discussões. Uma vez, à noite, pode bloquear a ação de alguém, sem saber se a pessoa usou alguma. Não usa itens e não pode ser revivido.",
   },
   mimic: {
     status: "in_development",

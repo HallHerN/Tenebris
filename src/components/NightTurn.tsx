@@ -12,18 +12,21 @@ const PROMPTS: Partial<Record<PlayableRole, { text: string; action: NightActionT
   soldier: { text: "Quem você quer proteger esta noite?", action: "protect", button: "Proteger", skip: "Não usar" },
   hunter: { text: "Quer atirar em alguém? O tiro vale ao amanhecer; se errar o Diabo, a vila vota em você.", action: "shoot", button: "Atirar", skip: "Não atirar" },
   joker: { text: "Com quem quer trocar de carta? A troca vale na hora.", action: "swap", button: "Trocar", skip: "Não trocar" },
+  necromancer: { text: "Quem você vai erguer como Esqueleto? Só pode uma vez na partida.", action: "raise", button: "Erguer", skip: "Não usar" },
+  skeleton: { text: "Quem você quer bloquear esta noite? Só pode uma vez na partida.", action: "block", button: "Bloquear", skip: "Não usar" },
   devil: { text: "Escolha quem assassinar.", action: "kill", button: "Assassinar", skip: "Não matar (só uma vez na partida)" },
 };
 
-export default function NightTurn({ role, me, players, skipUsed, reviveUsed, options = [], busy, onSubmit }: {
-  role: PlayableRole; me: string; players: RoomPlayer[]; skipUsed: boolean; reviveUsed: boolean; busy: boolean; options?: GameItem[];
+export default function NightTurn({ role, me, players, skipUsed, reviveUsed, raiseUsed, blockUsed, options = [], busy, onSubmit }: {
+  role: PlayableRole; me: string; players: RoomPlayer[]; skipUsed: boolean; reviveUsed: boolean; raiseUsed: boolean; blockUsed: boolean; busy: boolean; options?: GameItem[];
   onSubmit: (action: NightActionType, targetId: string | null) => void;
 }) {
   const [target, setTarget] = useState("");
   const prompt = PROMPTS[role];
-  const targets = players.filter((player) => role === "angel"
-    ? player.status === "dead"
-    : player.status !== "dead" && (role === "soldier" || player.id !== me));
+  const targets = players.filter((player) => role === "angel" || role === "necromancer"
+    ? player.status === "dead" && !player.skeleton
+    : player.status !== "dead" && (role === "soldier" || player.id !== me) && !(role === "joker" && player.skeleton));
+  const spent = (role === "angel" && reviveUsed) || (role === "necromancer" && raiseUsed) || (role === "skeleton" && blockUsed);
 
   return (
     <section className="game-action-section night-turn">
@@ -46,9 +49,9 @@ export default function NightTurn({ role, me, players, skipUsed, reviveUsed, opt
           <button className="primary-button wide-button" type="button" disabled={busy || !target} onClick={() => onSubmit("pick", target)}>Ficar com esta</button>
           <button className="secondary-button wide-button" type="button" disabled={busy} onClick={() => onSubmit("pass", null)}>Não pegar nenhuma</button>
         </>
-      ) : !prompt || targets.length === 0 || (role === "angel" && reviveUsed) ? (
+      ) : !prompt || targets.length === 0 || spent ? (
         <>
-          <p className="setup-hint">{role === "angel" ? (reviveUsed ? "Você já usou a sua ressurreição." : "Não há ninguém morto para reviver.") : "Você não tem ação nesta noite."}</p>
+          <p className="setup-hint">{spent ? "Você já usou a sua habilidade." : role === "angel" || role === "necromancer" ? "Não há ninguém morto para escolher." : "Você não tem ação nesta noite."}</p>
           <button className="primary-button wide-button" type="button" disabled={busy} onClick={() => onSubmit("pass", null)}>Concluir</button>
         </>
       ) : (

@@ -24,11 +24,12 @@ export interface UsePlan {
 }
 
 /** Quem pode ser alvo de cada uso. A Chave vale em algemados (até você) ou para roubar um vivo. */
-export function canTarget(kind: UseKind, user: { id: string }, target: { id: string; status: string; handcuffed: boolean }): boolean {
-  if (kind === "harp") return target.status === "dead";
+export function canTarget(kind: UseKind, user: { id: string }, target: { id: string; status: string; handcuffed: boolean; skeleton?: boolean }): boolean {
+  if (kind === "harp") return target.status === "dead" && !target.skeleton;
   if (target.status !== "alive") return false;
   if (kind === "buy" || kind === "coin_bag" || kind === "king") return target.id === user.id;
-  if (kind === "shield" || kind === "scales") return target.id !== user.id;
+  if (kind === "shield") return target.id !== user.id;
+  if (kind === "scales") return target.id !== user.id && !target.skeleton;
   if (kind === "release") return target.handcuffed;
   if (kind === "transfer") return target.id !== user.id;
   if (kind === "key") return target.handcuffed || target.id !== user.id;
@@ -49,6 +50,8 @@ export function planUse(input: {
   const kind = request.item;
   if (!user || !target || request.round !== round || user.status !== "alive" || (kind !== "censer" && !canTarget(kind, user, target))) return null;
   // Algemado só consegue se libertar: com a própria Chave ou pagando.
+  // O Esqueleto não usa nem compra item; só mexe com moedas.
+  if (user.role === "skeleton" && kind !== "release" && kind !== "transfer") return null;
   // O Diabo algemado não usa item nenhum, nem a Chave em si mesmo.
   if (user.handcuffed && user.role === "devil" && kind !== "release") return null;
   if (user.handcuffed && !(target.id === user.id && (kind === "key" || kind === "release"))) return null;

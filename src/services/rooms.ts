@@ -39,6 +39,7 @@ export interface RoomPlayer {
   revivedRound?: number | null;
   handcuffed?: boolean;
   handcuffedRound?: number;
+  skeleton?: boolean;
   diceRoll?: number | null;
   diceRound?: number | null;
 }
@@ -121,7 +122,7 @@ export function resetRoom(code: string, masterId: string, playerIds: string[]): 
   for (const uid of playerIds) {
     if (uid === masterId) continue;
     batch.update(playerRef(code, uid), {
-      coins: 0, status: "alive", handcuffed: false,
+      coins: 0, status: "alive", handcuffed: false, skeleton: false,
       diceRoll: deleteField(), diceRound: deleteField(), revivedRound: deleteField(),
     });
   }
@@ -191,6 +192,7 @@ export function watchPlayers(code: string, onData: (players: RoomPlayer[]) => vo
     revivedRound: typeof item.data().revivedRound === "number" ? item.data().revivedRound : null,
     handcuffed: item.data().handcuffed === true,
     handcuffedRound: item.data().handcuffedRound,
+    skeleton: item.data().skeleton === true,
     diceRoll: typeof item.data().diceRoll === "number" ? item.data().diceRoll : null,
     diceRound: typeof item.data().diceRound === "number" ? item.data().diceRound : null,
   }))), onError);

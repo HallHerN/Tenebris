@@ -262,7 +262,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   const hasCards = started && Boolean(currentRole);
   const view = !started ? "lobby" : tab === "cards" && !hasCards ? "now" : tab;
-  const usable = myItem && USABLE_ITEMS.includes(myItem) && !(me?.handcuffed && currentRole === "devil") ? myItem as Exclude<UseKind, "release" | "transfer" | "king" | "buy"> : null;
+  const usable = myItem && USABLE_ITEMS.includes(myItem) && !(me?.handcuffed && currentRole === "devil") && currentRole !== "skeleton" ? myItem as Exclude<UseKind, "release" | "transfer" | "king" | "buy"> : null;
   const useStage = shoppingOpen && me && me.status === "alive";
   const use = (kind: UseKind, targetId: string, amount?: number) => run(async () => {
     await submitUse(code, user.uid, room.round, kind, targetId, amount);
@@ -325,10 +325,10 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {(mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion") && room.round > 1 && discussionStart && <Countdown startedAt={discussionStart} minutes={room.discussionMinutes ?? DEFAULT_MINUTES} />}
 
       {night && me && currentRole && me.status === "alive" && !sitsOutNight(me, currentRole, room.round) && myTurn?.state === "open" && (
-        <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true} reviveUsed={inventory[user.uid]?.reviveUsed === true} options={myTurn.options}
+        <NightTurn role={currentRole} me={user.uid} players={players} busy={busy} skipUsed={inventory[user.uid]?.skipUsed === true} reviveUsed={inventory[user.uid]?.reviveUsed === true} raiseUsed={inventory[user.uid]?.raiseUsed === true} blockUsed={inventory[user.uid]?.blockUsed === true} options={myTurn.options}
           onSubmit={(action, targetId) => run(() => submitTurn(code, user.uid, action, targetId))} />
       )}
-      {night && myTurn && myTurn.state !== "open" && currentRole === "worshipper" && <p className="setup-hint">Você acordou com o Diabo.</p>}
+      {night && myTurn && myTurn.state !== "open" && (currentRole === "worshipper" || currentRole === "necromancer") && <p className="setup-hint">Você acordou com o Diabo.</p>}
       {night && myTurn?.state === "sent" && <p className="setup-hint">Escolha enviada. Aguarde o Mestre.</p>}
 
       {night && guidedMaster && (
@@ -364,7 +364,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           <p className="setup-hint">{room.round === 1 ? "1ª rodada: só compras, sem discussão." : "Compras e discussão acontecem ao mesmo tempo."} Cada compra custa 3 moedas e sorteia um item; você só carrega um por vez. Para dar moedas, use a aba Vila.</p>
           {room.enabledItems?.length ? (
             <button className="primary-button wide-button" type="button"
-              disabled={busy || myUsePending || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3}
+              disabled={busy || myUsePending || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3 || me.skeleton}
               onClick={() => use("buy", user.uid)}>{myItem ? "Trocar de item" : "Comprar item sorteado"} (3 moedas)</button>
           ) : (
             <p className="setup-hint">Nenhum item foi habilitado para esta partida.</p>
@@ -463,7 +463,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
               <strong>{player.name}{player.id === user.uid && " (você)"}</strong>
               {started && <span className="coins">{player.coins ?? 0} moedas</span>}
               <span className="details">
-                {[player.status === "dead" ? "Morto" : "", player.handcuffed ? "Algemado" : "",
+                {[player.status === "dead" ? "Morto" : "", player.skeleton ? "Esqueleto" : "", player.handcuffed ? "Algemado" : "",
                   isAdmin && mode !== "ai" && roles[player.id] ? ROLE_LABELS[roles[player.id]] : "",
                   isAdmin && mode !== "ai" && inventory[player.id]?.item ? ITEM_LABELS[inventory[player.id].item!] : ""].filter(Boolean).join(", ")}
               </span>

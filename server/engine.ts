@@ -2,7 +2,7 @@
 import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { dealRoles, PLAYABLE_ROLES, type PlayableRole, type RoleCounts } from "../src/domain/deck";
 import { resolveVote, type RuntimePlayer } from "../src/domain/gameplay";
-import { isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData, sitsOutNight } from "../src/domain/night";
+import { actsLast, isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData, sitsOutNight } from "../src/domain/night";
 import { crossSaved, DISCUSSION_SKIPPED, voteMessage } from "../src/domain/voting";
 import { drawPair, pileFrom, type Pile } from "../src/domain/itemCards";
 import { planUse, USABLE_ITEMS, type UseRequest } from "../src/domain/items";
@@ -79,7 +79,7 @@ function use(tx: Transaction, { room, players, roles, inventory, uses, pile }: S
     round: room.round, request, inventory, random, pile,
     players: players.map((player) => ({
       id: player.id, name: player.name, role: roles[player.id], status: player.status,
-      coins: player.coins ?? 0, handcuffed: player.handcuffed === true, handcuffedRound: player.handcuffedRound,
+      coins: player.coins ?? 0, handcuffed: player.handcuffed === true, handcuffedRound: player.handcuffedRound, skeleton: player.skeleton === true,
     })),
   });
   if (!plan) return { again: true };
@@ -130,7 +130,7 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
   const pass = (id: string) => tx.set(sub("turns", id), { round: room.round, state: "done", role: roles[id], action: "pass", targetId: null });
   const table = (): NightPlayer[] => players.map((player) => ({
     id: player.id, name: player.name, role: roles[player.id], status: player.status,
-    coins: player.coins ?? 0, handcuffed: player.handcuffed === true, handcuffedRound: player.handcuffedRound,
+    coins: player.coins ?? 0, handcuffed: player.handcuffed === true, handcuffedRound: player.handcuffedRound, skeleton: player.skeleton === true,
   }));
 
   const sent = current.find((turn) => turn.state === "sent");
@@ -163,18 +163,24 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
 
   const waiting = players.filter((player) => player.status === "alive" && !sitsOutNight(player as { handcuffed?: boolean; handcuffedRound?: number }, roles[player.id], room.round)
     && !current.some((turn) => turn.id === player.id));
-  const others = waiting.filter((player) => !isVillain(roles[player.id]));
+  // O Esqueleto vai primeiro, para o bloqueio valer até contra a troca do Coringa.
+  const skeletons = waiting.filter((player) => roles[player.id] === "skeleton");
+  const others = waiting.filter((player) => !actsLast(roles[player.id]));
+  const necromancers = waiting.filter((player) => roles[player.id] === "necromancer");
   const devils = waiting.filter((player) => roles[player.id] === "devil");
-  const next = others.length ? pick(others, random) : devils.length ? pick(devils, random) : undefined;
+  const next = skeletons[0] ?? (others.length ? pick(others, random) : devils.length ? pick(devils, random) : necromancers[0]);
   if (next) {
     tx.set(sub("turns", next.id), { round: room.round, state: "open", role: roles[next.id], action: null, targetId: null, deadline: now + TURN_MS, ...(roles[next.id] === "hermit" ? { options: drawPair(pile, random) } : {}) });
     if (roles[next.id] === "devil") {
+      // O Necromante acorda junto, com a própria escolha.
+      for (const ally of necromancers) tx.set(sub("turns", ally.id), { round: room.round, state: "open", role: "necromancer", action: null, targetId: null, deadline: now + TURN_MS });
       for (const ally of waiting.filter((player) => roles[player.id] === "worshipper")) pass(ally.id);
     }
     return { wakeAt: now + TURN_MS };
   }
 
   const plan = planDawn({ round: room.round, actionId: `night-${room.round}`, players: table(), turns, inventory, pile });
+  if (plan.team) tx.set(sub("team", "evil"), { members: plan.team });
   if (plan.pile && plan.pile !== pile) tx.set(sub("pile", "stock"), { counts: plan.pile });
   for (const change of plan.writes) tx.set(sub(change.group, change.id), change.data, { merge: true });
   update({

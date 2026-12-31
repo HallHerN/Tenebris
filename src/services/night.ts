@@ -7,7 +7,7 @@ import { drawPair, pileFrom, type Pile } from "../domain/itemCards";
 import { planUse, type UseKind, type UseRequest } from "../domain/items";
 
 export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; role?: PlayableRole; deadline?: number; options?: GameItem[]; }
-export interface Inventory { item: GameItem | null; usedRound?: number; note?: string; kingUsed?: boolean; shieldRound?: number; skipUsed?: boolean; reviveUsed?: boolean; }
+export interface Inventory { item: GameItem | null; usedRound?: number; note?: string; kingUsed?: boolean; shieldRound?: number; skipUsed?: boolean; reviveUsed?: boolean; raiseUsed?: boolean; blockUsed?: boolean; }
 export interface TeamMember { id: string; name: string; role: PlayableRole; }
 
 const db = () => getFirestore(auth!.app);
@@ -67,7 +67,7 @@ async function withTable(
       players: players.filter((item) => item.exists()).map((item) => ({
         id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roleOf[item.id],
         status: item.data()!.status === "dead" ? "dead" : "alive",
-        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true, handcuffedRound: item.data()!.handcuffedRound,
+        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true, handcuffedRound: item.data()!.handcuffedRound, skeleton: item.data()!.skeleton === true,
       })),
       turns: turns.filter((item) => item.exists()).map((item) => ({ id: item.id, ...(item.data() as Turn) })),
       inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
@@ -91,6 +91,7 @@ export const resolveDawn = (code: string) => withTable(code, (transaction, table
     round: table.room.round, actionId: `night-${crypto.randomUUID()}`,
     players: table.players, turns: table.turns, inventory: table.inventory, pile: table.pile,
   });
+  if (plan.team) transaction.set(ref(code, "team", "evil"), { members: plan.team });
   if (plan.pile && plan.pile !== table.pile) transaction.set(table.pileRef, { counts: plan.pile });
   for (const change of plan.writes) transaction.update(ref(code, change.group, change.id), change.data);
   transaction.update(doc(db(), "rooms", code), { ...plan.room, guidedStage: plan.winner ? null : "day_dice" });
@@ -126,7 +127,7 @@ export async function applyUse(code: string, userId: string): Promise<void> {
       players: players.filter((item) => item.exists()).map((item) => ({
         id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roleOf[item.id],
         status: item.data()!.status === "dead" ? "dead" : "alive",
-        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true, handcuffedRound: item.data()!.handcuffedRound,
+        coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true, handcuffedRound: item.data()!.handcuffedRound, skeleton: item.data()!.skeleton === true,
       })),
       inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
       pile: stored ?? pileFrom(room.enabledItems),

@@ -3,21 +3,22 @@ import type { CharacterRole } from "./game";
 /** Personagens que já têm arte e podem entrar no sorteio. */
 export const PLAYABLE_ROLES = [
   "devil", "worshipper", "angel", "fortune_teller", "soldier",
-  "hunter", "king", "joker", "hermit", "peasant",
+  "hunter", "king", "joker", "hermit", "necromancer", "peasant",
 ] as const satisfies readonly CharacterRole[];
 
-export type PlayableRole = (typeof PLAYABLE_ROLES)[number];
+/** Cartas do sorteio, mais o Esqueleto, que só surge pelo Necromante. */
+export type PlayableRole = (typeof PLAYABLE_ROLES)[number] | "skeleton";
 
-const ART: Record<PlayableRole, string> = {
+const ART: Partial<Record<PlayableRole, string>> = {
   devil: "diabo", worshipper: "adorador", angel: "anjo", fortune_teller: "cartomante",
   soldier: "soldado", hunter: "cacador", king: "rei", joker: "coringa",
   hermit: "eremita", peasant: "campones",
 };
 
-export const cardImage = (role: PlayableRole) => `/cartas/${ART[role]}.webp`;
+export const cardImage = (role: PlayableRole) => (ART[role] ? `/cartas/${ART[role]}.webp` : undefined);
 export const CARD_BACK = "/cartas/verso-escuro.webp";
 
-export type RoleCounts = Partial<Record<PlayableRole, number>>;
+export type RoleCounts = Partial<Record<(typeof PLAYABLE_ROLES)[number], number>>;
 
 /** Embaralha as cartas (Fisher-Yates) e entrega uma a cada jogador. */
 export function dealRoles(playerIds: string[], counts: RoleCounts): Record<string, PlayableRole> {

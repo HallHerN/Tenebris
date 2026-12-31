@@ -1,10 +1,10 @@
 import { movePile, type Pile } from "./itemCards";
 import { ITEM_LABELS, ROLE_LABELS, type CharacterRole, type GameItem, type PlayerStatus } from "./game";
 
-export type NightActionType = "revive" | "protect" | "shoot" | "kill" | "skip" | "swap" | "divine" | "pick" | "pass";
+export type NightActionType = "revive" | "protect" | "shoot" | "kill" | "skip" | "swap" | "divine" | "pick" | "raise" | "block" | "pass";
 export type Winner = "heroes" | "villains";
 
-export interface NightPlayer { id: string; name: string; role: CharacterRole; status: PlayerStatus; coins: number; handcuffed: boolean; handcuffedRound?: number; }
+export interface NightPlayer { id: string; name: string; role: CharacterRole; status: PlayerStatus; coins: number; handcuffed: boolean; handcuffedRound?: number; skeleton?: boolean; }
 
 /** Algemado não age à noite. O Diabo perde só a noite em que foi algemado (livro, 6.3). */
 export const sitsOutNight = (player: { handcuffed?: boolean; handcuffedRound?: number }, role: string | undefined, round: number): boolean =>
@@ -19,18 +19,21 @@ export interface TurnData {
 export type NightTurnData = TurnData & { id: string };
 export interface Write { group: "players" | "inventory" | "turns" | "roles"; id: string; data: Record<string, string | number | boolean | null>; }
 
+/** Acordam junto com o Diabo e têm a própria vez depois da vila. */
+export const actsLast = (role?: string) => role === "devil" || role === "worshipper" || role === "necromancer";
+
 /** Votação mínima válida (livro, seção 8). */
 export const MIN_VOTERS = 3;
 
 /** O Incensário e a Cartomante não descobrem os vilões. */
-export const canDivine = (role: string) => role !== "devil" && role !== "worshipper";
+export const canDivine = (role: string) => !["devil", "worshipper", "necromancer", "skeleton"].includes(role);
 
 export function divination(role: CharacterRole, players: { role?: CharacterRole; name: string; status: PlayerStatus }[]): string {
   const holders = players.filter((player) => player.role === role).map((player) => player.name + (player.status === "dead" ? " (morto)" : ""));
   return holders.length ? `${ROLE_LABELS[role]}: ${holders.join(", ")}.` : `Ninguém na partida é ${ROLE_LABELS[role]}.`;
 }
 
-export const isVillain = (role?: CharacterRole) => role === "devil" || role === "worshipper";
+export const isVillain = (role?: CharacterRole) => role === "devil" || role === "worshipper" || role === "necromancer" || role === "skeleton";
 
 /** Heróis vencem sem Diabo vivo; vilões vencem quando resta no máximo um herói (livro, 10.2). */
 export function winnerOf(players: { role?: CharacterRole; status: PlayerStatus }[]): Winner | null {
@@ -48,13 +51,17 @@ export function planDawn(input: {
   actionId: string;
   players: NightPlayer[];
   turns: NightTurnData[];
-  inventory: Record<string, { item?: GameItem | null; skipUsed?: boolean; reviveUsed?: boolean; shieldRound?: number } | undefined>;
+  inventory: Record<string, { item?: GameItem | null; skipUsed?: boolean; reviveUsed?: boolean; raiseUsed?: boolean; blockUsed?: boolean; shieldRound?: number } | undefined>;
   pile?: Pile;
-}): { writes: Write[]; room: Record<string, string | number | object>; winner: Winner | null; pile?: Pile } {
+}): { writes: Write[]; room: Record<string, string | number | object>; winner: Winner | null; pile?: Pile; team?: { id: string; name: string; role: CharacterRole }[] } {
   const { round, actionId, players, turns, inventory } = input;
   let pile = input.pile;
   const find = (id?: string | null) => players.find((player) => player.id === id);
-  const chosen = turns.filter((turn) => turn.round === round && turn.state !== "open" && turn.action);
+  const made = turns.filter((turn) => turn.round === round && turn.state !== "open" && turn.action);
+  // O bloqueio do Esqueleto anula a ação sem gastar a habilidade de quem foi bloqueado.
+  const blocks = made.filter((turn) => turn.action === "block" && turn.role === "skeleton" && !inventory[turn.id]?.blockUsed);
+  const blocked = new Set(blocks.map((turn) => turn.targetId));
+  const chosen = made.filter((turn) => turn.action !== "block" && !blocked.has(turn.id));
   const by = (action: NightActionType, role: CharacterRole) => chosen.filter((turn) => turn.action === action && turn.role === role);
   const alive = (id?: string | null) => find(id)?.status === "alive";
 
@@ -109,14 +116,27 @@ export function planDawn(input: {
 
   const revived = new Set<string>();
   for (const turn of by("revive", "angel")) {
-    if (find(turn.targetId)?.status !== "dead" || inventory[turn.id]?.reviveUsed) continue;
+    if (find(turn.targetId)?.status !== "dead" || find(turn.targetId)?.skeleton || inventory[turn.id]?.reviveUsed) continue;
     write("inventory", turn.id, { reviveUsed: true });
     if (revived.has(turn.targetId!)) continue;
     revived.add(turn.targetId!);
     // Volta sem moedas e sem itens, e recupera as habilidades (livro, 9.2).
     write("players", turn.targetId!, { status: "alive", coins: 0, revivedRound: round });
-    write("inventory", turn.targetId!, { skipUsed: false, reviveUsed: false, kingUsed: false });
+    write("inventory", turn.targetId!, { skipUsed: false, reviveUsed: false, raiseUsed: false, kingUsed: false });
   }
+  // Necromante: um morto se levanta como Esqueleto, uma vez por partida.
+  const raised = new Set<string>();
+  for (const turn of by("raise", "necromancer")) {
+    const target = find(turn.targetId);
+    if (target?.status !== "dead" || target.skeleton || revived.has(target.id) || inventory[turn.id]?.raiseUsed) continue;
+    write("inventory", turn.id, { raiseUsed: true });
+    if (raised.has(target.id)) continue;
+    raised.add(target.id);
+    write("players", target.id, { status: "alive", coins: 0, skeleton: true, revivedRound: round });
+    write("roles", target.id, { role: "skeleton" });
+    write("inventory", target.id, { item: null });
+  }
+  for (const turn of blocks) write("inventory", turn.id, { blockUsed: true });
   for (const turn of by("divine", "fortune_teller")) {
     const role = turn.targetId as CharacterRole;
     if (!deaths.has(turn.id) && role in ROLE_LABELS && canDivine(role)) write("inventory", turn.id, { note: divination(role, players) });
@@ -135,14 +155,17 @@ export function planDawn(input: {
   }
   for (const turn of by("skip", "devil")) write("inventory", turn.id, { skipUsed: true });
 
-  const winner = winnerOf(players.map((player) => ({
-    role: player.role,
-    status: deaths.has(player.id) ? "dead" : revived.has(player.id) ? "alive" : player.status,
-  })));
+  const after = players.map((player) => ({
+    id: player.id, name: player.name,
+    role: raised.has(player.id) ? "skeleton" as const : player.role,
+    status: deaths.has(player.id) ? "dead" as const : revived.has(player.id) || raised.has(player.id) ? "alive" as const : player.status,
+  }));
+  const winner = winnerOf(after);
   const names = (ids: Set<string>) => [...ids].map((id) => find(id)!.name);
   const text = [
     deaths.size ? `Amanheceu. ${deaths.size > 1 ? "Morreram" : "Morreu"}: ${list(names(deaths))}.` : "Amanheceu e ninguém morreu.",
     revived.size ? `${list(names(revived))} voltou à vida.` : "",
+    raised.size ? `${list(names(raised))} se levantou como Esqueleto.` : "",
     ...verdicts,
   ].filter(Boolean).join(" ");
 
@@ -153,7 +176,8 @@ export function planDawn(input: {
   const victim = find([...deaths][0]);
   if (victim) room.lastAction = { actionId, type: "death", targetId: victim.id, targetName: victim.name, round: day };
   if (winner) room.winner = winner;
-  return { writes, room, winner, pile };
+  const team = raised.size ? after.filter((player) => isVillain(player.role)).map(({ id, name, role }) => ({ id, name, role })) : undefined;
+  return { writes, room, winner, pile, team };
 }
 
 /**
@@ -172,9 +196,17 @@ export function planSwap(input: { round: number; jokerId: string; players: Night
   const joker = players.find((player) => player.id === jokerId);
   const target = players.find((player) => player.id === turn?.targetId);
   if (!turn || turn.state !== "sent" || turn.action !== "swap" || joker?.role !== "joker") throw new Error("Não há troca pendente.");
-  if (!target || target.id === jokerId || target.status !== "alive") throw new Error("Alvo inválido.");
+  if (!target || target.id === jokerId || target.status !== "alive" || target.skeleton) throw new Error("Alvo inválido.");
 
-  const worshipper = target.role === "worshipper";
+  // Bloqueado pelo Esqueleto: a troca não acontece.
+  if (turns.some((item) => item.round === round && item.state !== "open" && item.action === "block" && item.role === "skeleton" && item.targetId === jokerId)) {
+    return {
+      writes: [{ group: "turns", id: jokerId, data: { state: "done" } }], callAgain: false,
+      team: players.filter((player) => isVillain(player.role)).map(({ id, name, role }) => ({ id, name, role })),
+    };
+  }
+  // O Necromante é um tipo de Adorador: vale a mesma exceção.
+  const worshipper = target.role === "worshipper" || target.role === "necromancer";
   const roles: Record<string, CharacterRole> = worshipper
     ? { [joker.id]: "peasant" }
     : { [joker.id]: target.role, [target.id]: "peasant" };

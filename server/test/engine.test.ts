@@ -1,3 +1,5 @@
+import { planDawn } from "../../src/domain/night";
+import type { CharacterRole } from "../../src/domain/game";
 import { sitsOutNight } from "../../src/domain/night";
 import { planUse } from "../../src/domain/items";
 import { after, beforeEach, test } from "node:test";
@@ -299,4 +301,26 @@ test("o Diabo algemado perde uma noite e não usa itens", () => {
     players: [{ id: "d", name: "D", role: "devil", status: "alive", coins: 0, handcuffed: true }],
   });
   assert.equal(plan, null);
+});
+
+test("Necromante ergue um morto como Esqueleto, que bloqueia sem gastar a habilidade do outro", () => {
+  const player = (id: string, role: CharacterRole, status: "alive" | "dead" = "alive") =>
+    ({ id, name: id, role, status, coins: 0, handcuffed: false });
+  const players = [player("d", "devil"), player("n", "necromancer"), player("a", "angel"), player("p", "peasant"), player("q", "peasant", "dead"), player("r", "peasant")];
+  const raise = planDawn({
+    round: 2, actionId: "x", players, inventory: {},
+    turns: [{ id: "n", round: 2, state: "done", role: "necromancer", action: "raise", targetId: "q" }],
+  });
+  assert.deepEqual(raise.writes.find((write) => write.group === "roles")?.data, { role: "skeleton" });
+  assert.ok(raise.team?.some((member) => member.id === "q" && member.role === "skeleton"));
+  const block = planDawn({
+    round: 3, actionId: "y", inventory: {},
+    players: players.map((item) => (item.id === "q" ? { ...item, role: "skeleton" as const, status: "alive" as const, skeleton: true } : item.id === "r" ? { ...item, status: "dead" as const } : item)),
+    turns: [
+      { id: "q", round: 3, state: "done", role: "skeleton", action: "block", targetId: "a" },
+      { id: "a", round: 3, state: "done", role: "angel", action: "revive", targetId: "r" },
+    ],
+  });
+  assert.equal(block.writes.some((write) => write.data.reviveUsed === true || write.id === "r"), false);
+  assert.ok(block.writes.some((write) => write.id === "q" && write.data.blockUsed === true));
 });
