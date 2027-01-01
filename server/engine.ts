@@ -4,7 +4,7 @@ import { dealRoles, PLAYABLE_ROLES, type PlayableRole, type RoleCounts } from ".
 import { resolveVote, type RuntimePlayer } from "../src/domain/gameplay";
 import { actsLast, isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData, sitsOutNight } from "../src/domain/night";
 import { crossSaved, DISCUSSION_SKIPPED, voteMessage } from "../src/domain/voting";
-import { drawPair, pileFrom, type Pile } from "../src/domain/itemCards";
+import { drawPair, NO_ITEMS, pileFrom, slotOf, type Pile } from "../src/domain/itemCards";
 import { planUse, USABLE_ITEMS, type UseRequest } from "../src/domain/items";
 
 export const TURN_MS = 120_000;
@@ -204,7 +204,7 @@ function discussion(tx: Transaction, { room, players, inventory, votes, skips }:
     const canBuy = room.enabledItems?.length && players.some((player) => player.status === "alive" && !player.handcuffed
       && (player.coins ?? 0) >= 3);
     // Quem tem item usável ainda pode querer usá-lo antes da noite.
-    const canUse = able.some((player) => USABLE_ITEMS.includes(inventory[player.id]?.item) && inventory[player.id]?.item !== "harp");
+    const canUse = able.some((player) => [inventory[player.id]?.item, inventory[player.id]?.item2].some((item) => USABLE_ITEMS.includes(item) && item !== "harp" && item !== "spirit_board"));
     if ((canBuy || canUse) && !allSkipped && now < room.stageEndsAt) return { wakeAt: room.stageEndsAt };
     update({ phase: "night", automaticStage: "night_actions" });
     return { again: true };
@@ -230,12 +230,13 @@ function voting(tx: Transaction, { room, players, roles, votes, skips, inventory
   }));
   const result = resolveVote(runtime, votes);
   const chosen = players.find((player) => player.id === result.eliminatedPlayerId);
-  const saved = chosen && inventory[chosen.id]?.item === "cross" ? chosen : undefined;
+  const cross = chosen ? slotOf(inventory[chosen.id], "cross") : null;
+  const saved = cross ? chosen : undefined;
   const out = saved ? undefined : chosen;
-  if (saved) tx.set(sub("inventory", saved.id), { item: null, note: "A Cruz livrou você do julgamento." }, { merge: true });
+  if (saved) tx.set(sub("inventory", saved.id), { [cross!]: null, note: "A Cruz livrou você do julgamento." }, { merge: true });
   if (out) {
     tx.update(sub("players", out.id), { status: "dead", coins: 0, handcuffed: false });
-    tx.set(sub("inventory", out.id), { item: null }, { merge: true });
+    tx.set(sub("inventory", out.id), { ...NO_ITEMS }, { merge: true });
   }
   if (!result.valid) {
     // Votação sem efeito: devolve a moeda de quem votou.

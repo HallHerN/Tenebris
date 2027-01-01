@@ -183,7 +183,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   const [tab, setTab] = useState<"now" | "cards" | "village">("now");
   // Ponto na aba Cartas quando a sua carta ou o seu item mudam.
-  const cardsKey = `${roles[user.uid] ?? ""}|${inventory[user.uid]?.item ?? ""}`;
+  const cardsKey = `${roles[user.uid] ?? ""}|${inventory[user.uid]?.item ?? ""}|${inventory[user.uid]?.item2 ?? ""}|${inventory[user.uid]?.bag ?? ""}`;
   const [seenCards, setSeenCards] = useState("|");
   useEffect(() => { if (tab === "cards") setSeenCards(cardsKey); }, [tab, cardsKey]);
   const myTurnOpen = turns[user.uid]?.state === "open" && turns[user.uid]?.round === room?.round;
@@ -244,7 +244,10 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const currentRole = roles[user.uid];
   const me = players.find((player) => player.id === user.uid);
   const shoppingOpen = started && (mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion");
-  const myItem = inventory[user.uid]?.item ?? null;
+  const myBag = inventory[user.uid]?.bag === true;
+  const myItems = [inventory[user.uid]?.item, inventory[user.uid]?.item2].filter((item): item is GameItem => Boolean(item));
+  // Com os dois espaços cheios, é preciso escolher qual trocar.
+  const bagFull = myBag && myItems.length === 2;
   const myTurn = turns[user.uid]?.round === room.round ? turns[user.uid] : undefined;
   const night = started && room.phase === "night";
   const guidedMaster = isAdmin && mode === "guided";
@@ -262,7 +265,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   const hasCards = started && Boolean(currentRole);
   const view = !started ? "lobby" : tab === "cards" && !hasCards ? "now" : tab;
-  const usable = myItem && USABLE_ITEMS.includes(myItem) && !(me?.handcuffed && currentRole === "devil") && currentRole !== "skeleton" ? myItem as Exclude<UseKind, "release" | "transfer" | "king" | "buy"> : null;
+  const usableAs = (item: GameItem) => USABLE_ITEMS.includes(item) && !(me?.handcuffed && currentRole === "devil") && currentRole !== "skeleton"
+    && !(item === "spirit_board" && room.round < 2) ? item as Exclude<UseKind, "release" | "transfer" | "king" | "buy"> : null;
   const useStage = shoppingOpen && me && me.status === "alive";
   const use = (kind: UseKind, targetId: string, amount?: number) => run(async () => {
     await submitUse(code, user.uid, room.round, kind, targetId, amount);
@@ -286,7 +290,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       <div className="game-body">
       {room.announcement?.round === room.round && <p className="announcement" role="status">{room.announcement.text}</p>}
-      {me?.status === "dead" && <p className="announcement">Você está morto. Acompanhe em silêncio.</p>}
+      {me?.status === "dead" && <p className="announcement">{shoppingOpen && me.speakingRound === room.round ? "O Tabuleiro chamou você: até a votação, responda só com sim, não ou frases curtas." : "Você está morto. Acompanhe em silêncio."}</p>}
       {me?.handcuffed && <p className="announcement">Você está algemado.</p>}
       {notice && <p className="feedback" role="status">{notice}</p>}
       {error && <p className="feedback" role="alert">{error}</p>}
@@ -363,13 +367,18 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           <h3>Loja da partida</h3>
           <p className="setup-hint">{room.round === 1 ? "1ª rodada: só compras, sem discussão." : "Compras e discussão acontecem ao mesmo tempo."} Cada compra custa 3 moedas e sorteia um item; você só carrega um por vez. Para dar moedas, use a aba Vila.</p>
           {room.enabledItems?.length ? (
+            <>
             <button className="primary-button wide-button" type="button"
               disabled={busy || myUsePending || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3 || me.skeleton}
-              onClick={() => use("buy", user.uid)}>{myItem ? "Trocar de item" : "Comprar item sorteado"} (3 moedas)</button>
+              onClick={() => use("buy", user.uid, 1)}>{bagFull ? "Trocar o 1º item" : myItems.length && !myBag ? "Trocar de item" : "Comprar item sorteado"} (3 moedas)</button>
+              {bagFull && <button className="secondary-button wide-button" type="button"
+              disabled={busy || myUsePending || me.status !== "alive" || me.handcuffed || (me.coins ?? 0) < 3 || me.skeleton}
+              onClick={() => use("buy", user.uid, 2)}>Trocar o 2º item (3 moedas)</button>}
+            </>
           ) : (
             <p className="setup-hint">Nenhum item foi habilitado para esta partida.</p>
           )}
-          {myItem && <p className="setup-hint">Ao trocar, o item atual volta para a pilha e as moedas não são devolvidas.</p>}
+          {myItems.length > 0 && (!myBag || bagFull) && <p className="setup-hint">Ao trocar, o item atual volta para a pilha e as moedas não são devolvidas.</p>}
           {me && me.status === "alive" && !me.handcuffed && (
             <button className="secondary-button wide-button" type="button" disabled={busy || hasSkipped(user.uid)}
               onClick={() => run(() => submitSkip(code, user.uid, room.round, stage!))}>
@@ -443,15 +452,19 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
               )}
             </MyCard>
           )}
-          {started && myItem && (
-            <ItemCard key={myItem} item={myItem}>
-              {usable && useStage && inventory[user.uid]?.usedRound !== room.round && (
-                <UseItem item={usable} me={me!} players={players} busy={busy} onUse={(targetId) => use(usable, targetId)} />
-              )}
-              {usable && !useStage && <p className="setup-hint">Os itens são usados durante o dia.</p>}
-              {usable && inventory[user.uid]?.usedRound === room.round && <p className="setup-hint">Você já usou um item nesta rodada.</p>}
-            </ItemCard>
-          )}
+          {started && myBag && <ItemCard item="bag" />}
+          {started && myItems.map((item, index) => {
+            const usable = usableAs(item);
+            return (
+              <ItemCard key={`${item}-${index}`} item={item}>
+                {usable && useStage && inventory[user.uid]?.usedRound !== room.round && (
+                  <UseItem item={usable} me={me!} players={players} busy={busy} onUse={(targetId) => use(usable, targetId)} />
+                )}
+                {usable && !useStage && <p className="setup-hint">Os itens são usados durante o dia.</p>}
+                {usable && inventory[user.uid]?.usedRound === room.round && <p className="setup-hint">Você já usou um item nesta rodada.</p>}
+              </ItemCard>
+            );
+          })}
         </div>
       </div>
 
@@ -465,7 +478,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
               <span className="details">
                 {[player.status === "dead" ? "Morto" : "", player.skeleton ? "Esqueleto" : "", player.handcuffed ? "Algemado" : "",
                   isAdmin && mode !== "ai" && roles[player.id] ? ROLE_LABELS[roles[player.id]] : "",
-                  isAdmin && mode !== "ai" && inventory[player.id]?.item ? ITEM_LABELS[inventory[player.id].item!] : ""].filter(Boolean).join(", ")}
+                  shoppingOpen && player.status === "dead" && player.speakingRound === room.round ? "Pode falar: sim, não ou frases curtas" : "",
+                  ...(isAdmin && mode !== "ai" ? [inventory[player.id]?.bag ? "Bolsa" : "", ...[inventory[player.id]?.item, inventory[player.id]?.item2].map((item) => item ? ITEM_LABELS[item] : "")] : [])].filter(Boolean).join(", ")}
               </span>
               {useStage && !me!.handcuffed && player.id !== user.uid && player.status === "alive" && (
                 <button type="button" className="call-button" disabled={busy || myUsePending || (me!.coins ?? 0) < 1 || (player.coins ?? 0) >= 5}

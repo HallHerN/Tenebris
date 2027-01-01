@@ -1,4 +1,4 @@
-import { movePile, type Pile } from "./itemCards";
+import { movePile, NO_ITEMS, slotFor, slotOf, type Pile, type Slots } from "./itemCards";
 import { ITEM_LABELS, ROLE_LABELS, type CharacterRole, type GameItem, type PlayerStatus } from "./game";
 
 export type NightActionType = "revive" | "protect" | "shoot" | "kill" | "skip" | "swap" | "divine" | "pick" | "raise" | "block" | "pass";
@@ -51,7 +51,7 @@ export function planDawn(input: {
   actionId: string;
   players: NightPlayer[];
   turns: NightTurnData[];
-  inventory: Record<string, { item?: GameItem | null; skipUsed?: boolean; reviveUsed?: boolean; raiseUsed?: boolean; blockUsed?: boolean; shieldRound?: number } | undefined>;
+  inventory: Record<string, (Slots & { skipUsed?: boolean; reviveUsed?: boolean; raiseUsed?: boolean; blockUsed?: boolean; shieldRound?: number }) | undefined>;
   pile?: Pile;
 }): { writes: Write[]; room: Record<string, string | number | object>; winner: Winner | null; pile?: Pile; team?: { id: string; name: string; role: CharacterRole }[] } {
   const { round, actionId, players, turns, inventory } = input;
@@ -79,9 +79,10 @@ export function planDawn(input: {
   for (const turn of shots) if (!shielded(turn.targetId!)) deaths.add(turn.targetId!);
   // O Terço salva de um ataque, uma vez (não salva do julgamento).
   for (const id of [...deaths]) {
-    if (inventory[id]?.item !== "rosary") continue;
+    const rosary = slotOf(inventory[id], "rosary");
+    if (!rosary) continue;
     deaths.delete(id);
-    write("inventory", id, { item: null, note: "O Terço salvou você esta noite." });
+    write("inventory", id, { [rosary]: null, note: "O Terço salvou você esta noite." });
   }
 
   // Caçador que errou o Diabo: a vila vota nele automaticamente.
@@ -97,8 +98,9 @@ export function planDawn(input: {
       continue;
     }
     for (const voter of voters) coins.set(voter.id, coins.get(voter.id)! - 1);
-    if (inventory[turn.id]?.item === "cross") {
-      write("inventory", turn.id, { item: null, note: "A Cruz livrou você do julgamento." });
+    const cross = slotOf(inventory[turn.id], "cross");
+    if (cross) {
+      write("inventory", turn.id, { [cross]: null, note: "A Cruz livrou você do julgamento." });
       verdicts.push(`${name} atirou e errou, mas a Cruz o livrou do julgamento.`);
       continue;
     }
@@ -111,7 +113,7 @@ export function planDawn(input: {
 
   for (const id of deaths) {
     write("players", id, { status: "dead", coins: 0, handcuffed: false });
-    write("inventory", id, { item: null });
+    write("inventory", id, { ...NO_ITEMS });
   }
 
   const revived = new Set<string>();
@@ -134,7 +136,7 @@ export function planDawn(input: {
     raised.add(target.id);
     write("players", target.id, { status: "alive", coins: 0, skeleton: true, revivedRound: round });
     write("roles", target.id, { role: "skeleton" });
-    write("inventory", target.id, { item: null });
+    write("inventory", target.id, { ...NO_ITEMS });
   }
   for (const turn of blocks) write("inventory", turn.id, { blockUsed: true });
   for (const turn of by("divine", "fortune_teller")) {
@@ -144,14 +146,15 @@ export function planDawn(input: {
   for (const turn of by("pick", "hermit")) {
     const item = turn.targetId as GameItem;
     if (deaths.has(turn.id) || !turn.options?.includes(item)) continue;
+    const slot = slotFor(inventory[turn.id]);
     if (pile) {
       // Outro jogador pode ter levado a última cópia.
       if (!(pile[item]! > 0)) continue;
-      const old = inventory[turn.id]?.item;
+      const old = inventory[turn.id]?.[slot];
       pile = movePile(pile, item, -1);
       if (old) pile = movePile(pile, old, 1);
     }
-    write("inventory", turn.id, { item, note: `Você ficou com: ${ITEM_LABELS[item]}.` });
+    write("inventory", turn.id, { [slot]: item, note: `Você ficou com: ${ITEM_LABELS[item]}.` });
   }
   for (const turn of by("skip", "devil")) write("inventory", turn.id, { skipUsed: true });
 

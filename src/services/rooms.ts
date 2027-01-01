@@ -3,7 +3,7 @@ import {
   runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from "firebase/firestore";
 import { voteMessage, crossSaved } from "../domain/voting";
-import type { Pile } from "../domain/itemCards";
+import { NO_ITEMS, slotOf, type Pile, type Slots } from "../domain/itemCards";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
 import type { GameItem, GameMode, GamePhase, AutomaticStage, GuidedStage } from "../domain/game";
@@ -40,6 +40,7 @@ export interface RoomPlayer {
   handcuffed?: boolean;
   handcuffedRound?: number;
   skeleton?: boolean;
+  speakingRound?: number;
   diceRoll?: number | null;
   diceRound?: number | null;
 }
@@ -122,7 +123,7 @@ export function resetRoom(code: string, masterId: string, playerIds: string[]): 
   for (const uid of playerIds) {
     if (uid === masterId) continue;
     batch.update(playerRef(code, uid), {
-      coins: 0, status: "alive", handcuffed: false, skeleton: false,
+      coins: 0, status: "alive", handcuffed: false, skeleton: false, speakingRound: 0,
       diceRoll: deleteField(), diceRound: deleteField(), revivedRound: deleteField(),
     });
   }
@@ -193,6 +194,7 @@ export function watchPlayers(code: string, onData: (players: RoomPlayer[]) => vo
     handcuffed: item.data().handcuffed === true,
     handcuffedRound: item.data().handcuffedRound,
     skeleton: item.data().skeleton === true,
+    speakingRound: item.data().speakingRound,
     diceRoll: typeof item.data().diceRoll === "number" ? item.data().diceRoll : null,
     diceRound: typeof item.data().diceRound === "number" ? item.data().diceRound : null,
   }))), onError);
@@ -294,12 +296,13 @@ export async function resolveRoomVote(code: string): Promise<void> {
     const skipped = skips.filter((item) => item.exists() && item.data()!.round === room.round && item.data()!.stage === "voting").length;
     const result = resolveVote(runtime, cast);
     const chosen = runtime.find((player) => player.id === result.eliminatedPlayerId);
-    const saved = chosen && inventory.find((item) => item.id === chosen.id)?.data()?.item === "cross" ? chosen : undefined;
+    const cross = chosen ? slotOf(inventory.find((item) => item.id === chosen.id)?.data() as Slots | undefined, "cross") : null;
+    const saved = cross ? chosen : undefined;
     const out = saved ? undefined : chosen;
-    if (saved) transaction.update(inventoryRef(code, saved.id), { item: null, note: "A Cruz livrou você do julgamento." });
+    if (saved) transaction.update(inventoryRef(code, saved.id), { [cross!]: null, note: "A Cruz livrou você do julgamento." });
     if (out) {
       transaction.update(playerRef(code, out.id), { status: "dead", coins: 0, handcuffed: false });
-      transaction.update(inventoryRef(code, out.id), { item: null });
+      transaction.update(inventoryRef(code, out.id), { ...NO_ITEMS });
     }
     // Votação anulada: cada um recebe a moeda de volta.
     if (!result.valid) {

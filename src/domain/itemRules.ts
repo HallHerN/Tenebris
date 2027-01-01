@@ -35,10 +35,10 @@ export const ITEM_RULES: Record<GameItem, ItemRule> = {
     summary: "Escolha um personagem e descubra quem o tem. Não revela o Diabo nem o Adorador.",
   },
   spirit_board: {
-    status: "pending",
-    summary: "Permite que um jogador morto fale durante o dia.",
-    pending: "Definir duração, alcance e limitações da comunicação.",
+    status: "defined",
+    summary: "A partir do 2º dia, use em um morto: ele volta a falar até a votação, só com sim, não ou frases curtas.",
   },
+  bag: { status: "passive", summary: "Abre um segundo espaço de item até você morrer. Cada item continua custando 3 moedas." },
   shield: { status: "defined", summary: "Use em outra pessoa: ela fica protegida da morte durante a próxima noite." },
   rosary: { status: "passive", summary: "Salva você de uma morte, uma vez. É usado sozinho. Não salva do julgamento." },
   coin_bag: { status: "defined", summary: "Dá 3 ou 4 moedas, por sorte, até o limite de 5." },

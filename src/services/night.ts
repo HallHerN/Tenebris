@@ -7,7 +7,7 @@ import { drawPair, pileFrom, type Pile } from "../domain/itemCards";
 import { planUse, type UseKind, type UseRequest } from "../domain/items";
 
 export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; role?: PlayableRole; deadline?: number; options?: GameItem[]; }
-export interface Inventory { item: GameItem | null; usedRound?: number; note?: string; kingUsed?: boolean; shieldRound?: number; skipUsed?: boolean; reviveUsed?: boolean; raiseUsed?: boolean; blockUsed?: boolean; }
+export interface Inventory { item: GameItem | null; item2?: GameItem | null; bag?: boolean; usedRound?: number; note?: string; kingUsed?: boolean; shieldRound?: number; skipUsed?: boolean; reviveUsed?: boolean; raiseUsed?: boolean; blockUsed?: boolean; }
 export interface TeamMember { id: string; name: string; role: PlayableRole; }
 
 const db = () => getFirestore(auth!.app);

@@ -324,3 +324,14 @@ test("Necromante ergue um morto como Esqueleto, que bloqueia sem gastar a habili
   assert.equal(block.writes.some((write) => write.data.reviveUsed === true || write.id === "r"), false);
   assert.ok(block.writes.some((write) => write.id === "q" && write.data.blockUsed === true));
 });
+
+test("a Bolsa abre o segundo espaço e o Tabuleiro chama um morto", () => {
+  const who = (id: string, status: "alive" | "dead" = "alive") => ({ id, name: id, role: "peasant" as const, status, coins: 5, handcuffed: false });
+  const players = [who("a"), who("b", "dead")];
+  const bag = planUse({ round: 2, request: { id: "a", round: 2, item: "buy", targetId: "a" }, players, inventory: { a: { item: "harp" } }, pile: { bag: 1 } });
+  assert.deepEqual(bag?.writes[1].data, { bag: true, note: "Você achou a Bolsa: agora pode guardar dois itens." });
+  const second = planUse({ round: 2, request: { id: "a", round: 2, item: "buy", targetId: "a" }, players, inventory: { a: { item: "harp", bag: true } }, pile: { key: 1 } });
+  assert.equal(second?.writes[1].data.item2, "key");
+  const board = planUse({ round: 2, request: { id: "a", round: 2, item: "spirit_board", targetId: "b" }, players, inventory: { a: { item: "harp", item2: "spirit_board", bag: true } } });
+  assert.deepEqual(board?.writes.map((write) => write.data), [{ item2: null, usedRound: 2 }, { speakingRound: 2 }]);
+});

@@ -1,15 +1,15 @@
 import { canDivine, divination, winnerOf, type NightPlayer, type Winner } from "./night";
-import { drawFrom, movePile, type Pile } from "./itemCards";
+import { drawFrom, movePile, NO_ITEMS, slotFor, slotOf, withoutBag, type Pile, type Slots } from "./itemCards";
 import { ROLE_LABELS, type CharacterRole, type GameItem } from "./game";
 
 /** O que um jogador pede durante o dia: usar o item ou pagar para tirar uma algema. */
 export const BUY_COST = 3;
-export type UseKind = "buy" | "scythe" | "harp" | "handcuffs" | "key" | "censer" | "shield" | "coin_bag" | "scales" | "king" | "release" | "transfer";
+export type UseKind = "buy" | "scythe" | "harp" | "handcuffs" | "key" | "censer" | "shield" | "coin_bag" | "scales" | "spirit_board" | "king" | "release" | "transfer";
 export interface UseRequest { id: string; round: number; item: UseKind; targetId: string; amount?: number; }
 export const RELEASE_COST = 4;
-export const USABLE_ITEMS: GameItem[] = ["scythe", "harp", "handcuffs", "key", "censer", "shield", "coin_bag", "scales"];
+export const USABLE_ITEMS: GameItem[] = ["scythe", "harp", "handcuffs", "key", "censer", "shield", "coin_bag", "scales", "spirit_board"];
 
-export interface Held { item?: GameItem | null; usedRound?: number; kingUsed?: boolean; }
+export interface Held extends Slots { usedRound?: number; kingUsed?: boolean; }
 export interface ItemWrite { group: "players" | "inventory"; id: string; data: Record<string, string | number | boolean | null>; }
 
 export interface UsePlan {
@@ -26,6 +26,7 @@ export interface UsePlan {
 /** Quem pode ser alvo de cada uso. A Chave vale em algemados (até você) ou para roubar um vivo. */
 export function canTarget(kind: UseKind, user: { id: string }, target: { id: string; status: string; handcuffed: boolean; skeleton?: boolean }): boolean {
   if (kind === "harp") return target.status === "dead" && !target.skeleton;
+  if (kind === "spirit_board") return target.status === "dead";
   if (target.status !== "alive") return false;
   if (kind === "buy" || kind === "coin_bag" || kind === "king") return target.id === user.id;
   if (kind === "shield") return target.id !== user.id;
@@ -68,16 +69,22 @@ export function planUse(input: {
   }
   if (kind === "buy") {
     if (user.coins < BUY_COST) return null;
-    const old = inventory[user.id]?.item ?? null;
-    const item = drawFrom(pile, random);
+    const mine = inventory[user.id];
+    const item = drawFrom(mine?.bag ? withoutBag(pile) : pile, random);
     if (!item) {
       writes.push({ group: "inventory", id: user.id, data: { note: "A pilha de itens acabou. Nada foi cobrado." } });
       return plan;
     }
     writes.push({ group: "players", id: user.id, data: { coins: user.coins - BUY_COST } });
-    writes.push({ group: "inventory", id: user.id, data: { item, note: null } });
-    // O item anterior volta para a pilha, sem reembolso (livro, 4.4).
     plan.pile = movePile(pile, item, -1);
+    if (item === "bag") {
+      writes.push({ group: "inventory", id: user.id, data: { bag: true, note: "Você achou a Bolsa: agora pode guardar dois itens." } });
+      return plan;
+    }
+    const slot = slotFor(mine, request.amount);
+    const old = mine?.[slot];
+    writes.push({ group: "inventory", id: user.id, data: { [slot]: item, note: null } });
+    // O item substituído volta para a pilha, sem reembolso (livro, 4.4).
     if (old) plan.pile = movePile(plan.pile, old, 1);
     return plan;
   }
@@ -99,10 +106,18 @@ export function planUse(input: {
   }
 
   const held = inventory[user.id];
-  if (held?.item !== kind || held.usedRound === round) return null;
-  const mine: ItemWrite["data"] = { item: null, usedRound: round };
+  const slot = slotOf(held, kind as GameItem);
+  if (!slot || held!.usedRound === round) return null;
+  const mine: ItemWrite["data"] = { [slot]: null, usedRound: round };
   writes.push({ group: "inventory", id: user.id, data: mine });
 
+  if (kind === "spirit_board") {
+    // Só há discussão a partir do 2º dia.
+    if (round < 2) return null;
+    writes.push({ group: "players", id: target.id, data: { speakingRound: round } });
+    plan.announcement = `O Tabuleiro chamou ${target.name}: até a votação, pode responder só com sim, não ou frases curtas.`;
+    return plan;
+  }
   if (kind === "censer") {
     const role = request.targetId as CharacterRole;
     if (!(role in ROLE_LABELS) || !canDivine(role)) return null;
@@ -121,47 +136,54 @@ export function planUse(input: {
     return plan;
   }
   if (kind === "scales") {
-    const old = inventory[target.id]?.item ?? null;
-    if (!old) {
+    const theirs = inventory[target.id];
+    const filled = (["item", "item2"] as const).filter((place) => theirs?.[place]);
+    if (!filled.length) {
       mine.note = `${target.name} não tinha item. A Balança foi gasta.`;
       return plan;
     }
-    const next = drawFrom(pile, random, old);
+    const place = filled[Math.floor(random() * filled.length)];
+    const old = theirs![place]!;
+    const next = drawFrom(withoutBag(pile), random, old);
     // O item do alvo, ainda não usado, volta para a pilha. A Balança é descartada.
     plan.pile = movePile(pile, old, 1);
     if (next) plan.pile = movePile(plan.pile, next, -1);
-    writes.push({ group: "inventory", id: target.id, data: { item: next, note: "A Balança obrigou você a trocar de item." } });
+    writes.push({ group: "inventory", id: target.id, data: { [place]: next, note: "A Balança obrigou você a trocar de item." } });
     mine.note = `${target.name} teve de trocar de item.`;
     return plan;
   }
-  if (kind === "scythe" && inventory[target.id]?.item === "rosary") {
-    writes.push({ group: "inventory", id: target.id, data: { item: null, note: "O Terço salvou você." } });
+  const rosary = slotOf(inventory[target.id], "rosary");
+  if (kind === "scythe" && rosary) {
+    writes.push({ group: "inventory", id: target.id, data: { [rosary]: null, note: "O Terço salvou você." } });
     plan.announcement = `${target.name} foi salvo pelo Terço.`;
     return plan;
   }
   if (kind === "scythe") {
     writes.push({ group: "players", id: target.id, data: { status: "dead", coins: 0, handcuffed: false } });
-    writes.push({ group: "inventory", id: target.id, data: { item: null } });
+    writes.push({ group: "inventory", id: target.id, data: { ...NO_ITEMS } });
     plan.death = target;
     plan.announcement = `${target.name} foi morto pela Foice.`;
   } else if (kind === "harp") {
     // Volta sem moedas e sem itens, com as habilidades de novo (livro, 9.2).
     writes.push({ group: "players", id: target.id, data: { status: "alive", coins: 0 } });
-    writes.push({ group: "inventory", id: target.id, data: { item: null, skipUsed: false, reviveUsed: false, kingUsed: false } });
+    writes.push({ group: "inventory", id: target.id, data: { ...NO_ITEMS, skipUsed: false, reviveUsed: false, kingUsed: false } });
     plan.announcement = `A Harpa tocou: ${target.name} voltou à vida.`;
   } else if (kind === "handcuffs") {
     writes.push({ group: "players", id: target.id, data: { handcuffed: true, handcuffedRound: round } });
     plan.announcement = `${target.name} foi algemado.`;
   } else if (target.handcuffed) {
     writes.push({ group: "players", id: target.id, data: { handcuffed: false } });
-    mine.item = "handcuffs";
+    mine[slot] = "handcuffs";
     mine.note = "A Chave abriu a algema, e agora a Algema é sua.";
     plan.announcement = `${target.name} foi libertado da algema.`;
   } else {
-    const loot = inventory[target.id]?.item ?? null;
-    mine.item = loot;
-    mine.note = loot ? `Você roubou o item de ${target.name}.` : `${target.name} não tinha item. A Chave foi gasta.`;
-    if (loot) writes.push({ group: "inventory", id: target.id, data: { item: null, note: "Roubaram o seu item." } });
+    const theirs = inventory[target.id];
+    const filled = (["item", "item2"] as const).filter((place) => theirs?.[place]);
+    const place = filled[Math.floor(random() * filled.length)];
+    const loot = place ? theirs![place]! : null;
+    mine[slot] = loot;
+    mine.note = loot ? `Você roubou um item de ${target.name}.` : `${target.name} não tinha item. A Chave foi gasta.`;
+    if (loot) writes.push({ group: "inventory", id: target.id, data: { [place]: null, note: "Roubaram um item seu." } });
   }
   plan.winner = winnerOf(players.map((player) => ({
     role: player.role,

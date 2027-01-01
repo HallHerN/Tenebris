@@ -13,6 +13,7 @@ const TEXT: Record<Exclude<UseKind, "release" | "transfer" | "king" | "coin_bag"
   key: { ask: "Em quem usar a Chave? Ela solta um algemado ou rouba o item.", button: "Usar a Chave" },
   censer: { ask: "Qual personagem você quer descobrir?", button: "Usar o Incensário" },
   shield: { ask: "Quem você quer proteger nesta noite?", button: "Proteger" },
+  spirit_board: { ask: "Que morto você quer chamar? Ele só responde com sim, não ou frases curtas.", button: "Usar o Tabuleiro" },
   scales: { ask: "Quem vai ter de trocar de item?", button: "Usar a Balança" },
 };
 

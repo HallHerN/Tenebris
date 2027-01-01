@@ -124,8 +124,8 @@ service cloud.firestore {
             || (request.resource.data.item == 'king' && request.resource.data.targetId == uid && room().round > 1
               && get(/databases/$(database)/documents/rooms/$(code)/roles/$(uid)).data.role == 'king'
               && held().get('kingUsed', false) != true)
-            || (request.resource.data.item in ['scythe', 'harp', 'handcuffs', 'key', 'censer', 'shield', 'coin_bag', 'scales']
-              && held().item == request.resource.data.item
+            || (request.resource.data.item in ['scythe', 'harp', 'handcuffs', 'key', 'censer', 'shield', 'coin_bag', 'scales', 'spirit_board']
+              && (held().item == request.resource.data.item || held().get('item2', null) == request.resource.data.item)
               && held().get('usedRound', -1) != room().round));
         allow delete: if request.auth != null && room().masterId == request.auth.uid && isGuided();
       }
@@ -180,11 +180,16 @@ service cloud.firestore {
         // Efeito de item durante o dia: o Mestre guia move, gasta ou rouba itens.
         allow create, update: if request.auth != null
           && room().masterId == request.auth.uid && isGuided() && room().phase in ['day', 'night', 'judgment']
-          && request.resource.data.keys().hasOnly(['item', 'skipUsed', 'reviveUsed', 'usedRound', 'note', 'shieldRound', 'kingUsed', 'raiseUsed', 'blockUsed'])
+          && request.resource.data.keys().hasOnly(['item', 'skipUsed', 'reviveUsed', 'usedRound', 'note', 'shieldRound', 'kingUsed', 'raiseUsed', 'blockUsed', 'item2', 'bag'])
           && (request.resource.data.item == null
             || (resource != null && request.resource.data.item == resource.data.item)
             || request.resource.data.item in room().enabledItems
-            || request.resource.data.item == 'handcuffs');
+            || (resource != null && request.resource.data.item == resource.data.get('item2', null))
+            || request.resource.data.item == 'handcuffs')
+          && (request.resource.data.get('item2', null) == null
+            || (resource != null && request.resource.data.item2 == resource.data.get('item2', null))
+            || request.resource.data.item2 in room().enabledItems
+            || request.resource.data.item2 == 'handcuffs');
 
       }
 
@@ -255,8 +260,9 @@ service cloud.firestore {
 
         // Sala reiniciada: cada um volta vivo, sem moedas e sem marcas da partida.
         allow update: if canReset()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed', 'diceRoll', 'diceRound', 'revivedRound', 'skeleton'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed', 'diceRoll', 'diceRound', 'revivedRound', 'skeleton', 'speakingRound'])
           && request.resource.data.get('skeleton', false) == false
+          && request.resource.data.get('speakingRound', 0) == 0
           && request.resource.data.status == 'alive'
           && request.resource.data.coins == 0
           && request.resource.data.handcuffed == false;
@@ -303,7 +309,7 @@ service cloud.firestore {
           // Efeito de item durante o dia (Mestre guia).
           (request.auth.uid == room().masterId && isGuided()
             && room().phase == 'day'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed', 'handcuffedRound'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed', 'handcuffedRound', 'speakingRound'])
             && request.resource.data.status in ['alive', 'dead']
             && request.resource.data.handcuffed is bool
             && request.resource.data.coins >= 0

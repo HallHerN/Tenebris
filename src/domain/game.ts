@@ -9,7 +9,7 @@ export const CHARACTER_ROLES = [
 ] as const;
 
 export type CharacterRole = (typeof CHARACTER_ROLES)[number];
-export const GAME_ITEMS = ["harp", "scythe", "handcuffs", "key", "censer", "spirit_board", "shield", "rosary", "coin_bag", "scales", "cross", "handcuff_release"] as const;
+export const GAME_ITEMS = ["harp", "scythe", "handcuffs", "key", "censer", "spirit_board", "shield", "rosary", "coin_bag", "scales", "cross", "bag", "handcuff_release"] as const;
 export type GameItem = (typeof GAME_ITEMS)[number];
 export type PlayerStatus = "alive" | "dead";
 export type GameMode = "guided" | "ai";
@@ -57,5 +57,5 @@ export const ROLE_LABELS: Record<CharacterRole, string> = {
 export const ITEM_LABELS: Record<GameItem, string> = {
   harp: "Harpa", scythe: "Foice", handcuffs: "Algema", key: "Chave",
   censer: "Incensário", spirit_board: "Tabuleiro",
-  shield: "Escudo", rosary: "Terço", coin_bag: "Saco de Moedas", scales: "Balança", cross: "Cruz", handcuff_release: "Libertação da Algema",
+  shield: "Escudo", rosary: "Terço", coin_bag: "Saco de Moedas", scales: "Balança", cross: "Cruz", bag: "Bolsa", handcuff_release: "Libertação da Algema",
 };
