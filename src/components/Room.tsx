@@ -18,6 +18,7 @@ import { readSetup, saveSetup, type LastSetup } from "../services/lastSetup";
 import { RELEASE_COST, USABLE_ITEMS, type UseKind } from "../domain/items";
 import WinnerBanner from "./WinnerBanner";
 import { DISCUSSION_SKIPPED } from "../domain/voting";
+import { useScreenAwake } from "../services/wakeLock";
 import { useKeepMasterAwake } from "../services/aiMaster";
 import NightMaster from "./NightMaster";
 import { isVillain, sitsOutNight } from "../domain/night";
@@ -111,6 +112,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   }, [code, started, isAdmin, room?.mode]);
 
   const villain = (!isAdmin || mode === "ai") && isVillain(roles[user.uid]);
+  useScreenAwake(Boolean(room && room.phase !== "finished"));
   useKeepMasterAwake(Boolean(room && room.phase !== "finished" && (room.phase === "lobby" || mode === "ai")));
   useEffect(() => {
     if (!villain) return;

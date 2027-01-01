@@ -608,3 +608,5 @@ html { transition: background-color 700ms ease; }
 .history summary { cursor: pointer; padding: .75rem 0; font-weight: 700; }
 .history ul { padding-left: 1.1rem; }
 .history li { margin: .25rem 0; font-size: .95rem; }
+.install-app { margin: 1rem auto 0; max-width: 24rem; text-align: center; }
+.install-app button { min-height: 2.75rem; }
