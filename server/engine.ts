@@ -1,10 +1,12 @@
 /** Mestre automático. Cada chamada de `step` avança no máximo um passo da partida. */
+import { randomUUID } from "node:crypto";
 import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { dealRoles, PLAYABLE_ROLES, type PlayableRole, type RoleCounts } from "../src/domain/deck";
 import { resolveVote, type RuntimePlayer } from "../src/domain/gameplay";
 import { actsLast, isVillain, planDawn, planSwap, winnerOf, type NightPlayer, type TurnData, sitsOutNight } from "../src/domain/night";
 import { crossSaved, DISCUSSION_SKIPPED, voteMessage } from "../src/domain/voting";
 import { drawPair, NO_ITEMS, pileFrom, slotOf, type Pile } from "../src/domain/itemCards";
+import { nightLines, swapLines, useLines, voteLines } from "../src/domain/history";
 import { planUse, USABLE_ITEMS, type UseRequest } from "../src/domain/items";
 
 export const TURN_MS = 120_000;
@@ -52,7 +54,10 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
       skips: new Set(skips.filter((item) => item.data().round === room.round && item.data().stage === skipStage).map((item) => item.id)),
       uses: uses.map((item) => ({ id: item.id, ...(item.data() as Omit<UseRequest, "id">) })),
     };
+    // Partida nova: o histórico anterior sai.
+    const oldLog = room.phase === "lobby" && room.startRequest ? await list("log") : [];
     const sub = (group: string, id: string) => roomRef.collection(group).doc(id);
+    for (const entry of oldLog) tx.delete(entry.ref);
     const update = (data: Data) => tx.update(roomRef, data);
 
     if (state.uses.length) return use(tx, state, sub, update, now, random);
@@ -68,18 +73,25 @@ export async function step(db: Firestore, code: string, now = Date.now(), random
 type Sub = (group: string, id: string) => FirebaseFirestore.DocumentReference;
 type Update = (data: Data) => void;
 
+function record(tx: Transaction, sub: Sub, round: number, lines: string[]) {
+  // Id crescente não é necessário: a ordem vem de `at`.
+  if (lines.length) tx.set(sub("log", randomUUID()), { round, at: FieldValue.serverTimestamp(), lines });
+}
+
 /** Um pedido de item por passo; fora do dia ou inválido, é só descartado. */
 function use(tx: Transaction, { room, players, roles, inventory, uses, pile }: State, sub: Sub, update: Update, now: number, random: () => number): StepResult {
   const request = uses[0];
   tx.delete(sub("uses", request.id));
-  const plan = room.automaticStage !== "shopping" ? null : planUse({
-    round: room.round, request, inventory, random, pile,
-    players: players.map((player) => ({
+  const table: NightPlayer[] = players.map((player) => ({
       id: player.id, name: player.name, role: roles[player.id], status: player.status,
       coins: player.coins ?? 0, handcuffed: player.handcuffed === true, handcuffedRound: player.handcuffedRound, skeleton: player.skeleton === true,
-    })),
+    }));
+  const plan = room.automaticStage !== "shopping" ? null : planUse({
+    round: room.round, request, inventory, random, pile,
+    players: table,
   });
   if (!plan) return { again: true };
+  record(tx, sub, room.round, useLines(request, table, plan));
   if (plan.pile) tx.set(sub("pile", "stock"), { counts: plan.pile });
   for (const change of plan.writes) tx.set(sub(change.group, change.id), change.data, { merge: true });
   if (plan.announcement) update({
@@ -144,6 +156,8 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
         else tx.set(sub(change.group, change.id), change.data, { merge: true });
       }
       tx.set(sub("team", "evil"), { members: plan.team });
+      const blocked = turns.some((turn) => turn.round === room.round && turn.action === "block" && turn.targetId === sent.id);
+      record(tx, sub, room.round, swapLines(sent.id, sent.targetId, table(), blocked));
     } catch {
       pass(sent.id); // troca inválida vale como passar a vez
     }
@@ -177,6 +191,7 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
   }
 
   const plan = planDawn({ round: room.round, actionId: `night-${room.round}`, players: table(), turns, inventory, pile });
+  record(tx, sub, room.round, [...nightLines(room.round, turns, table()), (plan.room.announcement as { text: string }).text]);
   if (plan.team) tx.set(sub("team", "evil"), { members: plan.team });
   if (plan.pile && plan.pile !== pile) tx.set(sub("pile", "stock"), { counts: plan.pile });
   for (const change of plan.writes) tx.set(sub(change.group, change.id), change.data, { merge: true });
@@ -249,6 +264,7 @@ function voting(tx: Transaction, { room, players, roles, votes, skips, inventory
   const winner = winnerOf(runtime.map((player) => (player.id === out?.id ? { ...player, status: "dead" } : player)));
   const skipped = able.filter((player) => skips.has(player.id)).length;
   const text = saved ? crossSaved(saved.name) : voteMessage({ valid: result.valid, votes: votes.length, skips: skipped, eliminated: out?.name });
+  record(tx, sub, room.round, voteLines(votes, runtime, text));
   update({
     ...(winner
       ? { phase: "finished", automaticStage: "finished", votingClosed: true, winner }

@@ -424,3 +424,13 @@ test("ninguém compra item à noite, nem quem acabou de reviver", async () => {
   const player = testEnv.authenticatedContext("p2").firestore();
   await assertFails(setDoc(doc(player, usePath("p2")), { round: 1, item: "buy", targetId: "p2" }));
 });
+
+test("o histórico é só do Mestre guia até a partida acabar", async () => {
+  await seedRoom({ phase: "day" });
+  const master = testEnv.authenticatedContext("master").firestore();
+  const player = testEnv.authenticatedContext("p2").firestore();
+  await assertSucceeds(setDoc(doc(master, `${roomPath}/log/a`), { round: 1, at: 1, lines: ["x"] }));
+  await assertFails(getDoc(doc(player, `${roomPath}/log/a`)));
+  await testEnv.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), roomPath), { phase: "finished" }));
+  await assertSucceeds(getDoc(doc(player, `${roomPath}/log/a`)));
+});

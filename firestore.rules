@@ -88,13 +88,13 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/rooms/$(code)).data.masterId == request.auth.uid
           && get(/databases/$(database)/documents/rooms/$(code)).data.phase == 'lobby'
           && request.resource.data.keys().hasOnly(['role'])
-          && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'mimic', 'peasant'];
+          && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'peasant'];
 
         // Troca do Coringa: o Mestre guia altera as cartas durante a noite.
         allow update: if request.auth != null
           && room().masterId == request.auth.uid && isGuided() && room().phase == 'night'
           && request.resource.data.keys().hasOnly(['role'])
-          && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'mimic', 'peasant'];
+          && request.resource.data.role in ['devil', 'worshipper', 'angel', 'fortune_teller', 'soldier', 'hunter', 'king', 'joker', 'hermit', 'necromancer', 'skeleton', 'peasant'];
       }
 
       // Pedido de uso de item (ou de pagar a algema). Quem aplica é o Mestre/servidor.
@@ -128,6 +128,16 @@ service cloud.firestore {
               && (held().item == request.resource.data.item || held().get('item2', null) == request.resource.data.item)
               && held().get('usedRound', -1) != room().round));
         allow delete: if request.auth != null && room().masterId == request.auth.uid && isGuided();
+      }
+
+      // Histórico: o Mestre guia acompanha; no fim, quem está na sala pode ler.
+      match /log/{entry} {
+        allow delete: if canReset();
+        allow read: if request.auth != null
+          && ((room().masterId == request.auth.uid && (isGuided() || room().phase == 'finished'))
+            || (room().phase == 'finished' && exists(/databases/$(database)/documents/rooms/$(code)/players/$(request.auth.uid))));
+        allow create: if request.auth != null && room().masterId == request.auth.uid && isGuided()
+          && request.resource.data.keys().hasOnly(['round', 'at', 'lines']) && request.resource.data.lines is list;
       }
 
       // Pilha de itens: só o Mestre guia (e o servidor) sabem o que resta.

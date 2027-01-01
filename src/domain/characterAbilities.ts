@@ -61,11 +61,6 @@ export const CHARACTER_ABILITIES: Record<CharacterRole, CharacterAbilityRule> = 
     status: "defined",
     summary: "Todos sabem que você é um Esqueleto. Você joga do lado do Necromante: vota, incomoda e pode mentir nas discussões. Uma vez, à noite, pode bloquear a ação de alguém, sem saber se a pessoa usou alguma. Não usa itens e não pode ser revivido.",
   },
-  mimic: {
-    status: "in_development",
-    summary: "O documento apresenta Metamorfo/Mímico como uma possibilidade de substituição do Coringa.",
-    pending: "Confirmar mecânica, condições de troca, consequências para quem recebe a troca e se permanece ou sai da partida.",
-  },
   peasant: {
     status: "no_special_ability",
     summary: "Pertence ao lado dos heróis e não possui habilidade especial descrita.",

@@ -1,9 +1,10 @@
-import { collection, doc, getDocs, getFirestore, onSnapshot, runTransaction, setDoc, updateDoc, writeBatch, type DocumentData, type Transaction } from "firebase/firestore";
+import { collection, doc, getDocs, getFirestore, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch, type DocumentData, type Transaction } from "firebase/firestore";
 import { auth } from "./firebase";
 import { planDawn, planSwap, type NightActionType, type NightPlayer, type NightTurnData } from "../domain/night";
 import type { PlayableRole } from "../domain/deck";
 import type { GameItem } from "../domain/game";
 import { drawPair, pileFrom, type Pile } from "../domain/itemCards";
+import { nightLines, swapLines, useLines } from "../domain/history";
 import { planUse, type UseKind, type UseRequest } from "../domain/items";
 
 export interface Turn { round: number; state: "open" | "sent" | "done"; action: NightActionType | null; targetId: string | null; role?: PlayableRole; deadline?: number; options?: GameItem[]; }
@@ -12,6 +13,15 @@ export interface TeamMember { id: string; name: string; role: PlayableRole; }
 
 const db = () => getFirestore(auth!.app);
 const ref = (code: string, group: string, id: string) => doc(db(), "rooms", code, group, id);
+
+export interface LogEntry { id: string; round: number; lines: string[]; }
+/** Acrescenta um registro ao histórico, junto da jogada que o gerou. */
+export function addLog(transaction: Transaction, code: string, round: number, lines: string[]) {
+  if (lines.length) transaction.set(doc(collection(db(), "rooms", code, "log")), { round, at: serverTimestamp(), lines });
+}
+export const watchLog = (code: string, onData: (entries: LogEntry[]) => void, onError: (error: unknown) => void) =>
+  onSnapshot(query(collection(db(), "rooms", code, "log"), orderBy("at")),
+    (snapshot) => onData(snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<LogEntry, "id">) }))), onError);
 type Fail = (error: unknown) => void;
 
 /** Um documento (o próprio jogador) ou a coleção inteira (Mestre). */
@@ -83,6 +93,8 @@ export const applySwap = (code: string, jokerId: string) => withTable(code, (tra
     transaction.set(ref(code, change.group, change.id), data, { merge: true });
   }
   transaction.set(ref(code, "team", "evil"), { members: plan.team });
+  const blocked = table.turns.some((turn) => turn.round === table.room.round && turn.action === "block" && turn.targetId === jokerId);
+  addLog(transaction, code, table.room.round, swapLines(jokerId, table.turns.find((turn) => turn.id === jokerId)?.targetId, table.players, blocked));
 });
 
 /** Amanhecer: aplica de uma vez tudo o que foi escolhido na noite. */
@@ -91,6 +103,8 @@ export const resolveDawn = (code: string) => withTable(code, (transaction, table
     round: table.room.round, actionId: `night-${crypto.randomUUID()}`,
     players: table.players, turns: table.turns, inventory: table.inventory, pile: table.pile,
   });
+  const news = (plan.room.announcement as { text: string }).text;
+  addLog(transaction, code, table.room.round, [...nightLines(table.room.round, table.turns, table.players), news]);
   if (plan.team) transaction.set(ref(code, "team", "evil"), { members: plan.team });
   if (plan.pile && plan.pile !== table.pile) transaction.set(table.pileRef, { counts: plan.pile });
   for (const change of plan.writes) transaction.update(ref(code, change.group, change.id), change.data);
@@ -118,19 +132,21 @@ export async function applyUse(code: string, userId: string): Promise<void> {
     const stored = (await transaction.get(pileRef)).data()?.counts as Pile | undefined;
     if (!room || !request) return;
     const roleOf = Object.fromEntries(roles.filter((item) => item.exists()).map((item) => [item.id, item.data()!.role as PlayableRole]));
-    const plan = room.phase !== "day" ? null : planUse({
-      round: room.round,
-      request: { id: userId, ...request },
-      players: players.filter((item) => item.exists()).map((item) => ({
+    const table: NightPlayer[] = players.filter((item) => item.exists()).map((item) => ({
         id: item.id, name: String(item.data()!.name ?? "Jogador"), role: roleOf[item.id],
         status: item.data()!.status === "dead" ? "dead" : "alive",
         coins: Number(item.data()!.coins ?? 0), handcuffed: item.data()!.handcuffed === true, handcuffedRound: item.data()!.handcuffedRound, skeleton: item.data()!.skeleton === true,
-      })),
+      }));
+    const plan = room.phase !== "day" ? null : planUse({
+      round: room.round,
+      request: { id: userId, ...request },
+      players: table,
       inventory: Object.fromEntries(inventory.filter((item) => item.exists()).map((item) => [item.id, item.data() as Inventory])),
       pile: stored ?? pileFrom(room.enabledItems),
     });
     transaction.delete(ref(code, "uses", userId));
     if (!plan) return;
+    addLog(transaction, code, room.round, useLines({ id: userId, ...request }, table, plan));
     if (plan.pile) transaction.set(pileRef, { counts: plan.pile });
     for (const change of plan.writes) transaction.set(ref(code, change.group, change.id), change.data, { merge: true });
     if (!plan.announcement) return;

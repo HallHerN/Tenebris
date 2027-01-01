@@ -3,6 +3,8 @@ import {
   runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch,
 } from "firebase/firestore";
 import { voteMessage, crossSaved } from "../domain/voting";
+import { voteLines } from "../domain/history";
+import { addLog } from "./night";
 import { NO_ITEMS, slotOf, type Pile, type Slots } from "../domain/itemCards";
 import type { User } from "firebase/auth";
 import { auth } from "./firebase";
@@ -112,8 +114,10 @@ export function setGuidedProgress(code: string, phase: GamePhase, round: number,
 }
 
 /** Partida encerrada: apaga as cartas e devolve a mesma sala, com os mesmos jogadores, à espera. */
-export function resetRoom(code: string, masterId: string, playerIds: string[]): Promise<void> {
+export async function resetRoom(code: string, masterId: string, playerIds: string[]): Promise<void> {
+  const history = await getDocs(collection(db(), "rooms", code, "log"));
   const batch = writeBatch(db());
+  for (const entry of history.docs) batch.delete(entry.ref);
   const sub = (group: string, id: string) => doc(db(), "rooms", code, group, id);
   for (const uid of new Set([...playerIds, masterId])) {
     for (const group of ["roles", "inventory", "turns", "votes", "skips", "uses"]) batch.delete(sub(group, uid));
@@ -313,10 +317,12 @@ export async function resolveRoomVote(code: string): Promise<void> {
     }
     for (const vote of cast) transaction.delete(voteRef(code, vote.voterId));
     const winner = winnerOf(runtime.map((player) => (player.id === out?.id ? { ...player, status: "dead" as const } : player)));
+    const outcome = saved ? crossSaved(saved.name) : voteMessage({ valid: result.valid, votes: cast.length, skips: skipped, eliminated: out?.name });
+    addLog(transaction, code, room.round, voteLines(cast, runtime, outcome));
     transaction.update(roomRef(code), {
       ...(winner ? { phase: "finished", winner, votingClosed: true } : { phase: "night", votingClosed: false }),
       guidedStage: null,
-      announcement: { round: room.round, text: saved ? crossSaved(saved.name) : voteMessage({ valid: result.valid, votes: cast.length, skips: skipped, eliminated: out?.name }) },
+      announcement: { round: room.round, text: outcome },
       ...(out ? { lastAction: { actionId, type: "death", targetId: out.id, targetName: out.name, round: room.round } } : {}),
     });
   });

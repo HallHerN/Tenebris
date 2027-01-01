@@ -170,6 +170,5 @@ export const CHARACTER_ABILITY_SUPPORT: Partial<Record<CharacterRole, "target" |
   hermit: "self",
   necromancer: "special",
   skeleton: "special",
-  mimic: "special",
-  peasant: "self",
+    peasant: "self",
 };

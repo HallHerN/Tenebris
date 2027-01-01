@@ -604,3 +604,7 @@ html { transition: background-color 700ms ease; }
 
 .sound-toggle { margin-left: auto; flex: none; font-size: .8rem; min-height: 2.75rem; }
 .game .phase-bar .sound-toggle ~ .purse { margin-left: 0; }
+.history { margin: .75rem 0; text-align: left; }
+.history summary { cursor: pointer; padding: .75rem 0; font-weight: 700; }
+.history ul { padding-left: 1.1rem; }
+.history li { margin: .25rem 0; font-size: .95rem; }

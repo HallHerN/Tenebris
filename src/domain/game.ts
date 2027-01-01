@@ -5,7 +5,7 @@
 
 export const CHARACTER_ROLES = [
   "devil", "worshipper", "angel", "fortune_teller", "soldier", "hunter",
-  "king", "joker", "hermit", "necromancer", "skeleton", "mimic", "peasant",
+  "king", "joker", "hermit", "necromancer", "skeleton", "peasant",
 ] as const;
 
 export type CharacterRole = (typeof CHARACTER_ROLES)[number];
@@ -52,7 +52,7 @@ export const ROLE_LABELS: Record<CharacterRole, string> = {
   devil: "Diabo", worshipper: "Adorador", angel: "Anjo", fortune_teller: "Cartomante",
   soldier: "Soldado", hunter: "Caçador", king: "Rei", joker: "Coringa",
   hermit: "Eremita", necromancer: "Necromante", skeleton: "Esqueleto",
-  mimic: "Metamorfo / Mímico", peasant: "Camponês",
+  peasant: "Camponês",
 };
 export const ITEM_LABELS: Record<GameItem, string> = {
   harp: "Harpa", scythe: "Foice", handcuffs: "Algema", key: "Chave",

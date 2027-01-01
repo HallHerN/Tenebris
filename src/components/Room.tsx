@@ -6,6 +6,7 @@ import Setup from "./Setup";
 import MyCard from "./MyCard";
 import ActionEffect from "./ActionEffect";
 import ItemCard from "./ItemCard";
+import History from "./History";
 import { useGameFeedback } from "./useGameFeedback";
 import { setSoundEnabled, soundEnabled } from "../services/feedback";
 import Countdown, { DEFAULT_MINUTES } from "./Countdown";
@@ -319,6 +320,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           ) : (
             <p>Aguarde o admin começar outra ou voltar à sala de espera.</p>
           )}
+          <History code={code} />
           <button type="button" className="secondary-button wide-button" disabled={busy} onClick={() => onLeave()}>Sair da sala</button>
         </section>
       )}
@@ -515,6 +517,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
               : `Itens na partida: ${room.enabledItems.map((item) => ITEM_LABELS[item]).join(", ")}`}
           </p>
         ) : null}
+        {guidedMaster && started && room.phase !== "finished" && <History code={code} />}
         {started && <p className="setup-hint">Sala {code}. Mestre: {mode === "ai" ? "IA" : room.masterName}.</p>}
       <button className="secondary-button wide-button" type="button" disabled={busy}
         onClick={() => (isAdmin || room.phase !== "lobby" ? onLeave() : run(async () => { await removePlayer(code, user.uid); onLeave(); }))}>

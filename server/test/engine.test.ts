@@ -335,3 +335,13 @@ test("a Bolsa abre o segundo espaço e o Tabuleiro chama um morto", () => {
   const board = planUse({ round: 2, request: { id: "a", round: 2, item: "spirit_board", targetId: "b" }, players, inventory: { a: { item: "harp", item2: "spirit_board", bag: true } } });
   assert.deepEqual(board?.writes.map((write) => write.data), [{ item2: null, usedRound: 2 }, { speakingRound: 2 }]);
 });
+
+test("o histórico registra compra e uso de item", async () => {
+  await dayTwo();
+  await room.collection("pile").doc("stock").set({ counts: { harp: 1 } });
+  await room.collection("players").doc("p1").update({ coins: 3 });
+  await room.collection("uses").doc("p1").set({ round: 2, item: "buy", targetId: "p1" });
+  await advance();
+  const lines = (await room.collection("log").get()).docs.flatMap((entry) => entry.data().lines as string[]);
+  assert.ok(lines.some((line) => line.includes("comprou: Harpa")));
+});
