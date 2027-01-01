@@ -4,7 +4,7 @@ import ctypes, subprocess
 from pathlib import Path
 import numpy as np
 import espeakng_loader
-from scipy.signal import butter, sosfilt, resample_poly
+from scipy.signal import butter, sosfilt, resample_poly, fftconvolve
 
 SR = 44100
 OUT = Path(__file__).resolve().parent.parent / "public" / "sons"
@@ -82,7 +82,26 @@ def brass(freq, length):
     return wave * env
 
 
-voice = echo(whisper("Ténebris."))
+def reverb(x, seconds=1.4, wet=0.35):
+    """Cauda contínua, sem repetições separadas que soem como gagueira."""
+    y = t(seconds)
+    tail = band(rng.standard_normal(len(y)), 300, 5000) * np.exp(-y * 4.5) * np.minimum(1, y / 0.03)
+    wash = fftconvolve(x, tail)
+    dry = np.concatenate([x, np.zeros(len(wash) - len(x))])
+    return dry + wash / np.abs(wash).max() * wet
+
+
+def clean(x):
+    """Tira o silêncio e os estalos das pontas da voz sintética."""
+    loud = np.flatnonzero(np.abs(x) > 0.02)
+    x = x[loud[0]: loud[-1] + 1].copy()
+    edge = int(SR * 0.04)
+    x[:edge] *= np.linspace(0, 1, edge)
+    x[-edge * 3:] *= np.linspace(1, 0, edge * 3)
+    return x
+
+
+voice = reverb(clean(whisper("Ténebris")))
 
 night = np.zeros(int(SR * 4.5))
 wind = band(rng.standard_normal(len(night)), 120, 500) * (0.6 + 0.4 * np.sin(2 * np.pi * 0.35 * t(4.5)))
