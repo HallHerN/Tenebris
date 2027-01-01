@@ -601,3 +601,6 @@ html { transition: background-color 700ms ease; }
 .stepper b { min-width: 1.5rem; text-align: center; }
 
 .card-name { position: absolute; inset: auto 8% 8%; padding: .4rem; text-align: center; background: #000c; color: #fff; }
+
+.sound-toggle { margin-left: auto; flex: none; font-size: .8rem; min-height: 2.75rem; }
+.game .phase-bar .sound-toggle ~ .purse { margin-left: 0; }

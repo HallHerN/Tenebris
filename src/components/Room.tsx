@@ -6,6 +6,8 @@ import Setup from "./Setup";
 import MyCard from "./MyCard";
 import ActionEffect from "./ActionEffect";
 import ItemCard from "./ItemCard";
+import { useGameFeedback } from "./useGameFeedback";
+import { setSoundEnabled, soundEnabled } from "../services/feedback";
 import Countdown, { DEFAULT_MINUTES } from "./Countdown";
 import NightTurn from "./NightTurn";
 import TargetPicker from "./TargetPicker";
@@ -189,6 +191,15 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const myTurnOpen = turns[user.uid]?.state === "open" && turns[user.uid]?.round === room?.round;
   useEffect(() => { setTab("now"); setNotice(""); }, [room?.phase, myTurnOpen]);
 
+  const talkingSince = room && room.round > 1 && (room.mode === "ai" ? room.automaticStage === "shopping" : room.phase === "day" && room.guidedStage === "shopping_discussion")
+    ? (typeof room.discussionStartedAt === "number" ? room.discussionStartedAt : room.discussionStartedAt?.toMillis?.())
+    : undefined;
+  useGameFeedback({
+    phase: room?.phase, winner: room?.winner, myTurnOpen,
+    discussionEndsAt: talkingSince ? talkingSince + (room?.discussionMinutes ?? DEFAULT_MINUTES) * 60_000 : null,
+  });
+  const [sound, setSound] = useState(soundEnabled);
+
   // O admin voltou a sala ao início: nada da partida anterior pode sobrar na tela.
   useEffect(() => {
     if (room?.phase !== "lobby") return;
@@ -285,6 +296,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           <h2>{PHASE_LABELS[room.phase]}</h2>
           <p>{room.round > 0 ? `Rodada ${room.round}` : `Sala ${code}`}{mode === "ai" && started && room.phase !== "finished" && `, ${STAGE_LABELS[room.automaticStage ?? "night_actions"].toLowerCase()}`}</p>
         </div>
+        <button type="button" className="link-button sound-toggle" aria-pressed={sound} onClick={() => { setSoundEnabled(!sound); setSound(!sound); }}>{sound ? "Som ligado" : "Som desligado"}</button>
         {me && started && <p className="purse"><b>{me.coins ?? 0}</b> moedas</p>}
       </header>
 
