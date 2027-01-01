@@ -72,10 +72,7 @@ type Update = (data: Data) => void;
 function use(tx: Transaction, { room, players, roles, inventory, uses, pile }: State, sub: Sub, update: Update, now: number, random: () => number): StepResult {
   const request = uses[0];
   tx.delete(sub("uses", request.id));
-  const buyer = players.find((player) => player.id === request.id);
-  const open = room.automaticStage === "shopping"
-    || (room.automaticStage === "night_actions" && request.item === "buy" && buyer?.revivedRound === room.round);
-  const plan = !open ? null : planUse({
+  const plan = room.automaticStage !== "shopping" ? null : planUse({
     round: room.round, request, inventory, random, pile,
     players: players.map((player) => ({
       id: player.id, name: player.name, role: roles[player.id], status: player.status,

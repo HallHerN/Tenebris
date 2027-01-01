@@ -109,8 +109,7 @@ service cloud.firestore {
         allow read: if request.auth != null
           && (request.auth.uid == uid || (room().masterId == request.auth.uid && isGuided()));
         allow create, update: if request.auth != null && request.auth.uid == uid
-          && (isShopping() || (request.resource.data.item == 'buy'
-            && room().phase == 'night' && me().get('revivedRound', -1) == room().round))
+          && isShopping()
           && request.resource.data.keys().hasOnly(['round', 'item', 'targetId', 'amount'])
           && request.resource.data.round == room().round
           && request.resource.data.targetId is string
@@ -303,8 +302,7 @@ service cloud.firestore {
           ||
           // Efeito de item durante o dia (Mestre guia).
           (request.auth.uid == room().masterId && isGuided()
-            // De noite, só a compra de quem acabou de reviver.
-            && (room().phase == 'day' || (room().phase == 'night' && resource.data.get('revivedRound', -1) == room().round))
+            && room().phase == 'day'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'coins', 'handcuffed', 'handcuffedRound'])
             && request.resource.data.status in ['alive', 'dead']
             && request.resource.data.handcuffed is bool

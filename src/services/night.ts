@@ -118,10 +118,7 @@ export async function applyUse(code: string, userId: string): Promise<void> {
     const stored = (await transaction.get(pileRef)).data()?.counts as Pile | undefined;
     if (!room || !request) return;
     const roleOf = Object.fromEntries(roles.filter((item) => item.exists()).map((item) => [item.id, item.data()!.role as PlayableRole]));
-    // De noite, só quem acabou de reviver compra.
-    const revived = players.find((item) => item.id === userId)?.data()?.revivedRound === room.round;
-    const open = room.phase === "day" || (room.phase === "night" && request.item === "buy" && revived);
-    const plan = !open ? null : planUse({
+    const plan = room.phase !== "day" ? null : planUse({
       round: room.round,
       request: { id: userId, ...request },
       players: players.filter((item) => item.exists()).map((item) => ({

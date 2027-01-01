@@ -417,3 +417,10 @@ test("comprar é um pedido: ninguém mexe no próprio item nem vê a pilha", asy
   await assertFails(getDoc(doc(player, `${roomPath}/pile/stock`)));
   await assertSucceeds(setDoc(doc(player, usePath("p2")), { round: 1, item: "buy", targetId: "p2" }));
 });
+
+test("ninguém compra item à noite, nem quem acabou de reviver", async () => {
+  await seedRoom({ phase: "night" });
+  await testEnv.withSecurityRulesDisabled((context) => updateDoc(doc(context.firestore(), playerPath("p2")), { coins: 3, revivedRound: 1 }));
+  const player = testEnv.authenticatedContext("p2").firestore();
+  await assertFails(setDoc(doc(player, usePath("p2")), { round: 1, item: "buy", targetId: "p2" }));
+});
