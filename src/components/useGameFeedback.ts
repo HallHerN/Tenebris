@@ -17,14 +17,14 @@ export function useGameFeedback({ phase, winner, myTurnOpen, discussionEndsAt }:
     else if (moment === "finished:villains") playSound("diabo");
   }, [phase, winner]);
 
-  useEffect(() => { if (myTurnOpen) buzz([250, 120, 250]); }, [myTurnOpen]);
+  useEffect(() => { if (myTurnOpen) buzz([600, 150, 600, 150, 900]); }, [myTurnOpen]);
 
   useEffect(() => {
     if (!discussionEndsAt) return;
     const remaining = discussionEndsAt - Date.now();
     if (remaining <= 0) return;
     let done = false;
-    const ring = () => { done = true; buzz([600, 200, 600, 200, 600]); };
+    const ring = () => { done = true; buzz([1000, 200, 1000, 200, 1000, 200, 1500]); };
     const timer = window.setTimeout(ring, remaining);
     return () => {
       window.clearTimeout(timer);
