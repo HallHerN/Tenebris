@@ -59,6 +59,10 @@ if (key) {
   console.warn("Defina a variável FIREBASE_SERVICE_ACCOUNT.");
 }
 
+// Com os celulares bloqueados ninguém visita o site; o serviço visita a si mesmo enquanto há partida.
+const publicUrl = process.env.RENDER_EXTERNAL_URL;
+if (publicUrl) setInterval(() => { if (active.size) fetch(publicUrl).catch(() => {}); }, 5 * 60 * 1000);
+
 createServer((request, response) => {
   if (handlePush(db, request, response)) return;
   response.writeHead(200, { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" });

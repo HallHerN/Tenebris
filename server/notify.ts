@@ -3,7 +3,7 @@ import type { Firestore } from "firebase-admin/firestore";
 
 /** Quem recebe: uma lista de jogadores, quem está vivo ou a mesa inteira. */
 export type Audience = string[] | "alive" | "all";
-export type Notice = "screen" | "discussion";
+export type Notice = "turn" | "swap" | "discussion";
 export type Send = (code: string, to: Audience, notice: Notice) => void;
 
 type Data = Record<string, any>;
@@ -32,7 +32,7 @@ export function followNotices(db: Firestore, code: string, send: Send): () => vo
         if (open.has(id)) continue;
         open.add(id);
         // No primeiro retrato (servidor reiniciado) não repete avisos antigos.
-        if (!firstTurns) send(code, [id], "screen");
+        if (!firstTurns) send(code, [id], "turn");
       }
       firstTurns = false;
     }, fail),
@@ -41,7 +41,7 @@ export function followNotices(db: Firestore, code: string, send: Send): () => vo
       firstRoles = false;
       if (first || !snapshot.docChanges().some((change) => change.type === "modified")) return;
       // Carta mudando durante a noite é a troca do Coringa: a mesa inteira acorda.
-      room.get().then((current) => { if (current.data()?.phase === "night") send(code, "all", "screen"); }).catch(fail);
+      room.get().then((current) => { if (current.data()?.phase === "night") send(code, "all", "swap"); }).catch(fail);
     }, fail),
     room.onSnapshot((snapshot) => {
       const data = snapshot.data();

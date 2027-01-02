@@ -10,6 +10,8 @@ import { nightLines, swapLines, useLines, voteLines } from "../src/domain/histor
 import { planUse, USABLE_ITEMS, type UseRequest } from "../src/domain/items";
 
 export const TURN_MS = 120_000;
+/** Quem não tem o que fazer à noite só confirma; a vila não espera dois minutos por isso. */
+export const IDLE_TURN_MS = 30_000;
 export const DICE_MS = 120_000;
 export const VOTE_MS = 120_000;
 export const SHOP_MS = 120_000;
@@ -136,6 +138,7 @@ function start(tx: Transaction, { room, players, turns, votes, pile }: State, su
 function night(tx: Transaction, state: State, sub: Sub, update: Update, now: number, random: () => number): StepResult {
   const { room, players, roles, turns, inventory, pile } = state;
   const current = turns.filter((turn) => turn.round === room.round);
+  const trace = (text: string) => console.log(`${new Date().toISOString()} rodada ${room.round}: ${text}`);
   const pass = (id: string) => tx.set(sub("turns", id), { round: room.round, state: "done", role: roles[id], action: "pass", targetId: null });
   const table = (): NightPlayer[] => players.map((player) => ({
     id: player.id, name: player.name, role: roles[player.id], status: player.status,
@@ -168,6 +171,7 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
   if (open) {
     const deadline = open.deadline ?? 0;
     if (now < deadline) return { wakeAt: deadline };
+    trace(`tempo esgotado na vez de ${open.role}`);
     pass(open.id);
     return { again: true };
   }
@@ -181,13 +185,15 @@ function night(tx: Transaction, state: State, sub: Sub, update: Update, now: num
   const devils = waiting.filter((player) => roles[player.id] === "devil");
   const next = skeletons[0] ?? (others.length ? pick(others, random) : devils.length ? pick(devils, random) : necromancers[0]);
   if (next) {
-    tx.set(sub("turns", next.id), { round: room.round, state: "open", role: roles[next.id], action: null, targetId: null, deadline: now + TURN_MS, ...(roles[next.id] === "hermit" ? { options: drawPair(pile, random) } : {}) });
+    const limit = roles[next.id] === "peasant" || roles[next.id] === "king" ? IDLE_TURN_MS : TURN_MS;
+    trace(`vez de ${roles[next.id]} aberta, faltam ${waiting.length - 1}`);
+    tx.set(sub("turns", next.id), { round: room.round, state: "open", role: roles[next.id], action: null, targetId: null, deadline: now + limit, ...(roles[next.id] === "hermit" ? { options: drawPair(pile, random) } : {}) });
     if (roles[next.id] === "devil") {
       // O Necromante acorda junto, com a própria escolha.
       for (const ally of necromancers) tx.set(sub("turns", ally.id), { round: room.round, state: "open", role: "necromancer", action: null, targetId: null, deadline: now + TURN_MS });
       for (const ally of waiting.filter((player) => roles[player.id] === "worshipper")) pass(ally.id);
     }
-    return { wakeAt: now + TURN_MS };
+    return { wakeAt: now + limit };
   }
 
   const plan = planDawn({ round: room.round, actionId: `night-${room.round}`, players: table(), turns, inventory, pile });

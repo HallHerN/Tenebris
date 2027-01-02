@@ -32,9 +32,14 @@ export function allowedEndpoint(endpoint: unknown): boolean {
   } catch { return false; }
 }
 
-const TEXT: Record<Notice, string> = { screen: "Olhe sua tela", discussion: "A discussão acabou" };
+const TEXT: Record<Notice | "test", string> = {
+  turn: "Olhe sua tela, é sua vez de jogar",
+  swap: "Olhe sua tela: sua carta pode ter mudado",
+  discussion: "A discussão acabou, olhe sua tela",
+  test: "Teste do Tenebris: os avisos estão funcionando",
+};
 
-async function deliver(db: Firestore, subscription: PushSubscription, notice: Notice) {
+async function deliver(db: Firestore, subscription: PushSubscription, notice: Notice | "test") {
   const { publicKey, privateKey } = await vapid(db);
   await webpush.sendNotification(subscription, JSON.stringify({ title: "Tenebris", body: TEXT[notice] }), {
     vapidDetails: { subject: SUBJECT, publicKey, privateKey }, TTL: 60, urgency: "high",
@@ -99,7 +104,7 @@ export function handlePush(db: Firestore | undefined, request: IncomingMessage, 
     waiting.add(uid);
     setTimeout(() => {
       waiting.delete(uid);
-      deliver(db, subscription, "screen").catch((error) => console.error("aviso", error.statusCode ?? error));
+      deliver(db, subscription, "test").catch((error) => console.error("aviso", error.statusCode ?? error));
     }, DELAY);
     reply(202, {});
   })().catch((error) => { console.error("aviso", error); if (!response.headersSent) reply(500, {}); });

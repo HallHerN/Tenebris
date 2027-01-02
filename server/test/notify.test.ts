@@ -29,7 +29,7 @@ test("avisa só quem começa a vez, uma vez cada", () => {
   t.emit("turns", t.change("modified", "ana", { state: "open" }));
   t.emit("turns", t.change("modified", "ana", { state: "done" }));
   t.emit("turns", t.change("added", "bia", { state: "done" }));
-  assert.deepEqual(t.sent, [[["ana"], "screen"]]);
+  assert.deepEqual(t.sent, [[["ana"], "turn"]]);
   t.stop();
 });
 
@@ -42,7 +42,7 @@ test("troca de carta à noite acorda todos; ao amanhecer, não", async () => {
   t.room({ mode: "ai", phase: "day", round: 2 });
   t.emit("roles", t.change("modified", "ana", {}));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(t.sent, [["all", "screen"]]);
+  assert.deepEqual(t.sent, [["all", "swap"]]);
   t.stop();
 });
 

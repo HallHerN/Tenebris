@@ -21,6 +21,9 @@ import { DISCUSSION_SKIPPED } from "../domain/voting";
 import { useScreenAwake } from "../services/wakeLock";
 import { useKeepMasterAwake } from "../services/aiMaster";
 import Notices from "./Notices";
+import DiceRoll from "./DiceRoll";
+import SoundButton from "./SoundButton";
+import { useCardPreload } from "./useCardPreload";
 import NightMaster from "./NightMaster";
 import { isVillain, sitsOutNight } from "../domain/night";
 import {
@@ -115,6 +118,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const villain = (!isAdmin || mode === "ai") && isVillain(roles[user.uid]);
   useScreenAwake(Boolean(room && room.phase !== "finished"));
   // Os avisos saem do mesmo serviço, então ele fica acordado nos dois modos.
+  const [rolled, setRolled] = useState<number | null>(null);
+  useCardPreload();
   useKeepMasterAwake(Boolean(room && room.phase !== "finished"));
   useEffect(() => {
     if (!villain) return;
@@ -287,6 +292,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   return (
     <div className="game">
+      {rolled !== null && <DiceRoll value={rolled} onClose={() => setRolled(null)} />}
       <ActionEffect action={activeEffect} onComplete={completeActiveEffect} />
       {room.winner && <WinnerBanner winner={room.winner} />}
 
@@ -296,7 +302,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
           <h2>{PHASE_LABELS[room.phase]}</h2>
           <p>{room.round > 0 ? `Rodada ${room.round}` : `Sala ${code}`}{mode === "ai" && started && room.phase !== "finished" && `, ${STAGE_LABELS[room.automaticStage ?? "night_actions"].toLowerCase()}`}</p>
         </div>
-        <button type="button" className="link-button sound-toggle" aria-pressed={sound} onClick={() => { setSoundEnabled(!sound); setSound(!sound); }}>{sound ? "Som ligado" : "Som desligado"}</button>
+        <SoundButton on={sound} onToggle={() => { setSoundEnabled(!sound); setSound(!sound); }} />
         {me && started && <p className="purse"><b>{me.coins ?? 0}</b> moedas</p>}
       </header>
 
@@ -394,7 +400,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
               disabled={busy || me.status !== "alive" || me.handcuffed}
               onClick={() => run(async () => {
                 const result = await rollRoomDice(code, user.uid);
-                setNotice(`Você tirou ${result} no D4.`);
+                setRolled(result);
               })}>
               Rolar D4
             </button>
