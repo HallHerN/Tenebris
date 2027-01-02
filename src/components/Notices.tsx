@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { User } from "firebase/auth";
 import { MASTER_URL } from "../services/aiMaster";
-import { postPush, pushSupported, subscribe } from "../services/push";
+import { askPermission, currentPermission, postPush, pushSupported, subscribe } from "../services/push";
 
 /** Liga este celular aos avisos da sala. Depois de permitido uma vez, registra sozinho. */
 export default function Notices({ user, code }: { user: User; code: string }) {
@@ -17,13 +17,21 @@ export default function Notices({ user, code }: { user: User; code: string }) {
     }
   }
 
+  // A permissão costuma ser pedida ao entrar na sala; aqui só esperamos a resposta.
   useEffect(() => {
-    if (pushSupported() && Notification.permission === "granted") void register();
+    if (!pushSupported()) return;
+    let active = true;
+    void currentPermission().then((permission) => {
+      if (!active) return;
+      if (permission === "granted") { setState("busy"); void register(); }
+      else if (permission === "denied") setState("blocked");
+    });
+    return () => { active = false; };
   }, [code]);
 
   async function enable() {
     // O pedido de permissão precisa vir direto do toque no botão.
-    if (await Notification.requestPermission() !== "granted") return setState("blocked");
+    if (await askPermission() !== "granted") return setState("blocked");
     setState("busy");
     await register();
   }

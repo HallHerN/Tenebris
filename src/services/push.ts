@@ -3,6 +3,18 @@ import { MASTER_URL } from "./aiMaster";
 
 export const pushSupported = () => Boolean(MASTER_URL) && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
+let asking: Promise<NotificationPermission> | null = null;
+
+/** Pede a permissão uma vez só. Chame direto de um toque; quem já respondeu não vê nada. */
+export function askPermission(): Promise<NotificationPermission> {
+  if (!pushSupported()) return Promise.resolve("denied");
+  if (Notification.permission !== "default") return Promise.resolve(Notification.permission);
+  return asking ??= Promise.resolve(Notification.requestPermission()).finally(() => { asking = null; });
+}
+
+/** A resposta de um pedido ainda aberto, ou a permissão atual. */
+export const currentPermission = (): Promise<NotificationPermission> => asking ?? Promise.resolve(Notification.permission);
+
 const toBytes = (key: string) => Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0));
 const base = () => MASTER_URL!.replace(/\/$/, "");
 

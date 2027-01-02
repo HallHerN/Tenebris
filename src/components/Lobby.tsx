@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { User } from "firebase/auth";
 import Room from "./Room";
+import { askPermission } from "../services/push";
 import { createRoom, joinRoom, normalizeCode, roomErrorMessage } from "../services/rooms";
 
 const storageKey = (uid: string) => `tenebris:sala:${uid}`;
@@ -38,6 +39,8 @@ export default function Lobby({ user, onLogout }: { user: User; onLogout: () => 
 
   function handleJoin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Precisa sair direto do toque; a entrada na sala não espera a resposta.
+    void askPermission();
     run(async () => { await joinRoom(typed, user); open(typed); });
   }
 
@@ -49,7 +52,7 @@ export default function Lobby({ user, onLogout }: { user: User; onLogout: () => 
     <div className="access-panel">
       <h2>VOCÊ ESTÁ CONECTADO</h2>
       <p className="account-email">{user.displayName ? `${user.displayName} · ${user.email}` : user.email}</p>
-      <button className="primary-button wide-button" type="button" disabled={busy} onClick={() => run(async () => open(await createRoom(user)))}>
+      <button className="primary-button wide-button" type="button" disabled={busy} onClick={() => { void askPermission(); run(async () => open(await createRoom(user))); }}>
         Criar sala (serei o admin)
       </button>
       <div className="auth-divider"><span>ou</span></div>
