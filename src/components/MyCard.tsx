@@ -35,12 +35,12 @@ export default function MyCard({ role, isDead = false, team = [], children }: { 
       {visible && team.length > 0 && <p className="evil-team">Seu lado: {team.map((member) => `${member.name} (${ROLE_LABELS[member.role]})`).join(", ")}</p>}
       {visible && children}
       {visible && (
-        <section className="character-ability" aria-live="polite">
-          <h3>Habilidade</h3>
+        <details className="character-ability">
+          <summary>Ver habilidade</summary>
           <p>{ability.summary}</p>
           {ability.status === "no_special_ability" && <p className="setup-hint">Este personagem não possui habilidade especial descrita.</p>}
           {ability.status === "in_development" && <p className="setup-hint">Personagem em desenvolvimento.</p>}
-        </section>
+        </details>
       )}
     </div>
   );

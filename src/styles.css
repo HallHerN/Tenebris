@@ -587,8 +587,6 @@ html { transition: background-color 700ms ease; }
 
 /* Texto da partida segue a cor do tema (dia ou noite). */
 .game :is(h2, h3, legend, .vote-count, .winner-banner, .evil-team, .feedback), .game .setup-hint { color: inherit !important; }
-.game .my-card:has(.game-action-section) { grid-column: 1 / -1; }
-.game .my-card:has(.game-action-section) > button { max-width: 220px; }
 .game .my-item-card .game-action-section .targets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .game .lobby-code { margin-bottom: 8px; }
 
@@ -610,3 +608,18 @@ html { transition: background-color 700ms ease; }
 .history li { margin: .25rem 0; font-size: .95rem; }
 .install-app { margin: 1rem auto 0; max-width: 24rem; text-align: center; }
 .install-app button { min-height: 2.75rem; }
+
+/* Cartas na mesma tela das ações: menores, lado a lado. */
+.game .my-cards { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; margin: 8px 0; }
+.game .my-card button[aria-label$="carta"], .game .my-card button[aria-label$="item"] { max-width: 150px; margin: 0 auto; }
+.game .my-card p { font-size: 14px; }
+.game .my-card summary { cursor: pointer; padding: 10px 0; font-size: 15px; font-weight: 700; }
+/* Cartas sempre lado a lado; ações e textos abertos ocupam a largura toda, abaixo delas. */
+.game .my-card { display: contents; }
+.game .my-card > * { grid-column: 1 / -1; order: 3; }
+.game .my-card > button { grid-column: auto; order: 1; justify-self: center; }
+.game .my-card > button + p { grid-column: auto; order: 2; margin: 0; text-align: center; }
+.game .my-card > p, .game .my-card > details { text-align: center; margin: 0; }
+.game .my-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.game .my-cards:has(> .my-card:nth-of-type(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.game .my-cards:not(:has(> .my-card:nth-of-type(2))) { grid-template-columns: minmax(0, 1fr); }

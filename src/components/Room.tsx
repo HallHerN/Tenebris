@@ -186,11 +186,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
     return watchPile(code, setPile, (reason) => setError(roomErrorMessage(reason)));
   }, [code, started, isAdmin, mode]);
 
-  const [tab, setTab] = useState<"now" | "cards" | "village">("now");
-  // Ponto na aba Cartas quando a sua carta ou o seu item mudam.
-  const cardsKey = `${roles[user.uid] ?? ""}|${inventory[user.uid]?.item ?? ""}|${inventory[user.uid]?.item2 ?? ""}|${inventory[user.uid]?.bag ?? ""}`;
-  const [seenCards, setSeenCards] = useState("|");
-  useEffect(() => { if (tab === "cards") setSeenCards(cardsKey); }, [tab, cardsKey]);
+  const [tab, setTab] = useState<"now" | "village">("now");
   const myTurnOpen = turns[user.uid]?.state === "open" && turns[user.uid]?.round === room?.round;
   useEffect(() => { setTab("now"); setNotice(""); }, [room?.phase, myTurnOpen]);
 
@@ -207,7 +203,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   useEffect(() => {
     if (room?.phase !== "lobby") return;
     setRoles({}); setInventory({}); setTurns({}); setTeam([]); setVotes([]); setSkips({}); setUses({});
-    setSelectedTarget(""); setActiveEffect(null); setSeenCards("|"); setTab("now");
+    setSelectedTarget(""); setActiveEffect(null); setTab("now");
     lastSeenAction.current = null; autoDone.current = "";
   }, [room?.phase]);
 
@@ -277,8 +273,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
   const canVote = Boolean(me && me.status === "alive" && !me.handcuffed && (me.coins ?? 0) >= 1 && !votes.some((vote) => vote.voterId === user.uid));
   const targets = players.filter((player) => player.id !== user.uid && player.status === "alive");
 
-  const hasCards = started && Boolean(currentRole);
-  const view = !started ? "lobby" : tab === "cards" && !hasCards ? "now" : tab;
+  const view = !started ? "lobby" : tab;
   const usableAs = (item: GameItem) => USABLE_ITEMS.includes(item) && !(me?.handcuffed && currentRole === "devil") && currentRole !== "skeleton"
     && !(item === "spirit_board" && room.round < 2) ? item as Exclude<UseKind, "release" | "transfer" | "king" | "buy"> : null;
   const useStage = shoppingOpen && me && me.status === "alive";
@@ -311,6 +306,33 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {error && <p className="feedback" role="alert">{error}</p>}
 
       <div hidden={view !== "now" && view !== "lobby"}>
+        {inventory[user.uid]?.note && <p className="announcement">{inventory[user.uid].note}</p>}
+        <div className="my-cards">
+          {currentRole && (
+            <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []}>
+              {currentRole === "king" && useStage && !me!.handcuffed && room.round > 1 && !inventory[user.uid]?.kingUsed && (
+                <section className="game-action-section">
+                  <p>Ao se revelar, todos saberão que você é o Rei e a votação abre na hora. Só uma vez.</p>
+                  <button type="button" className="primary-button wide-button" disabled={busy}
+                    onClick={() => { if (window.confirm("Revelar que você é o Rei e abrir a votação?")) use("king", user.uid); }}>Revelar que sou o Rei</button>
+                </section>
+              )}
+            </MyCard>
+          )}
+          {started && myBag && <ItemCard item="bag" />}
+          {started && myItems.map((item, index) => {
+            const usable = usableAs(item);
+            return (
+              <ItemCard key={`${item}-${index}`} item={item}>
+                {usable && useStage && inventory[user.uid]?.usedRound !== room.round && (
+                  <UseItem item={usable} me={me!} players={players} busy={busy} onUse={(targetId) => use(usable, targetId)} />
+                )}
+                {usable && !useStage && <p className="setup-hint">Os itens são usados durante o dia.</p>}
+                {usable && inventory[user.uid]?.usedRound === room.round && <p className="setup-hint">Você já usou um item nesta rodada.</p>}
+              </ItemCard>
+            );
+          })}
+        </div>
       {room.phase === "finished" && (
         <section className="game-action-section">
           <h3>Partida encerrada</h3>
@@ -454,36 +476,6 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       )}
       </div>
 
-      <div hidden={view !== "cards"}>
-        {inventory[user.uid]?.note && <p className="announcement">{inventory[user.uid].note}</p>}
-        <div className="my-cards">
-          {currentRole && (
-            <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []}>
-              {currentRole === "king" && useStage && !me!.handcuffed && room.round > 1 && !inventory[user.uid]?.kingUsed && (
-                <section className="game-action-section">
-                  <p>Ao se revelar, todos saberão que você é o Rei e a votação abre na hora. Só uma vez.</p>
-                  <button type="button" className="primary-button wide-button" disabled={busy}
-                    onClick={() => { if (window.confirm("Revelar que você é o Rei e abrir a votação?")) use("king", user.uid); }}>Revelar que sou o Rei</button>
-                </section>
-              )}
-            </MyCard>
-          )}
-          {started && myBag && <ItemCard item="bag" />}
-          {started && myItems.map((item, index) => {
-            const usable = usableAs(item);
-            return (
-              <ItemCard key={`${item}-${index}`} item={item}>
-                {usable && useStage && inventory[user.uid]?.usedRound !== room.round && (
-                  <UseItem item={usable} me={me!} players={players} busy={busy} onUse={(targetId) => use(usable, targetId)} />
-                )}
-                {usable && !useStage && <p className="setup-hint">Os itens são usados durante o dia.</p>}
-                {usable && inventory[user.uid]?.usedRound === room.round && <p className="setup-hint">Você já usou um item nesta rodada.</p>}
-              </ItemCard>
-            );
-          })}
-        </div>
-      </div>
-
       <div hidden={view !== "village" && view !== "lobby"}>
         <h3 className="list-title">Jogadores ({players.length})</h3>
         <ul className="villagers" aria-label="Jogadores">
@@ -537,11 +529,6 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
       {started && (
         <nav className="tabs" aria-label="Telas da partida">
           <button type="button" aria-current={view === "now"} onClick={() => setTab("now")}>Agora</button>
-          {hasCards && (
-            <button type="button" aria-current={view === "cards"} onClick={() => setTab("cards")}>
-              Cartas{view !== "cards" && cardsKey !== seenCards && <span className="dot" aria-label="novidade" />}
-            </button>
-          )}
           <button type="button" aria-current={view === "village"} onClick={() => setTab("village")}>Vila</button>
         </nav>
       )}
