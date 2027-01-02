@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { cert, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { step } from "./engine";
+import { handlePush } from "./push";
 
 const key = process.env.FIREBASE_SERVICE_ACCOUNT;
 
@@ -56,7 +57,8 @@ if (key) {
   console.warn("Defina a variável FIREBASE_SERVICE_ACCOUNT.");
 }
 
-createServer((_request, response) => {
+createServer((request, response) => {
+  if (handlePush(db, request, response)) return;
   response.writeHead(200, { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" });
   response.end(key ? "Mestre Tenebris no ar" : "Mestre Tenebris aguardando a chave do Firebase");
 }).listen(Number(process.env.PORT ?? 3000));

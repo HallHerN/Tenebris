@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User } from "firebase/auth";
 import { loginWithEmail, loginWithGoogle, logout, registerWithEmail, resetPassword } from "./services/auth";
 import Lobby from "./components/Lobby";
 import InstallApp from "./components/InstallApp";
+import PushTest from "./components/PushTest";
 import { authErrorMessage } from "./services/authErrors";
 import { auth, firebaseConfigured } from "./services/firebase";
 
@@ -142,6 +143,7 @@ function App() {
           </div>
         )}
         {feedback && <p className="feedback" role="status">{feedback}</p>}
+        {user && <PushTest user={user} />}
         <InstallApp />
       </section>
       <footer>UMA EXPERIÊNCIA DE MISTÉRIO E SOBREVIVÊNCIA</footer>
