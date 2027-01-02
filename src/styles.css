@@ -656,27 +656,26 @@ button, summary, select, input, label { touch-action: manipulation; -webkit-tap-
 .landing:has(.tabs) .install-app { display: none; }
 
 /* ===== Carta virando ===== */
-.my-card-button img { animation: flip 320ms ease-out; }
-@keyframes flip { from { transform: rotateY(90deg); } to { transform: rotateY(0); } }
+.card-art-wrap { overflow: visible; }
+.death-stamp { border-radius: 8px; }
+.flip { display: block; perspective: 900px; }
+.flip-inner { display: block; position: relative; transform-style: preserve-3d; }
+.flip-face { display: block; -webkit-backface-visibility: hidden; backface-visibility: hidden; border-radius: 8px; box-shadow: 0 10px 22px rgba(0, 0, 0, .35); }
+.flip-front { position: absolute; inset: 0; transform: rotateY(180deg); }
+.flip.is-open .flip-inner { transform: rotateY(180deg); }
+/* Reflexo que atravessa a face ao abrir. */
+.flip-front::after { content: ""; position: absolute; inset: 0; border-radius: 8px; pointer-events: none; opacity: 0; background: linear-gradient(115deg, transparent 35%, rgba(255, 244, 214, .6) 50%, transparent 65%); background-size: 260% 100%; }
+.flip.is-open .flip-front::after { animation: shine 900ms 350ms ease-out; }
+@keyframes shine { 0% { opacity: 1; background-position: 100% 0; } 100% { opacity: 1; background-position: 0 0; } }
 
 /* ===== Dado ===== */
-.dice-overlay { position: fixed; inset: 0; z-index: 950; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; background: rgba(8, 5, 10, .96); color: #f6e7c1; text-align: center; animation: effectBackdropIn 200ms ease both; }
+.dice-overlay { position: fixed; inset: 0; z-index: 950; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px 0; background: radial-gradient(ellipse at 50% 45%, #2a1a26, #08050a 72%); color: #f6e7c1; text-align: center; animation: effectBackdropIn 200ms ease both; }
 .dice-overlay p { margin: 0; font: 700 22px/1.4 Georgia, serif; }
 .dice-overlay button { min-height: 52px; padding: 10px 34px; border: 2px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font-size: 17px; cursor: pointer; }
-.die { transform-origin: 50% 65%; animation: tumble 1500ms cubic-bezier(.25,.6,.35,1) both; }
-.die.is-done { animation: land 400ms ease-out both; }
-.die svg { display: block; }
-.die-shadow { width: 150px; height: 14px; border-radius: 50%; background: rgba(0, 0, 0, .7); filter: blur(6px); }
-@keyframes tumble {
-  0% { transform: translateY(-40vh) rotate(0); }
-  35% { transform: translateY(0) rotate(460deg) scale(1.05, .92); }
-  55% { transform: translateY(-90px) rotate(640deg); }
-  75% { transform: translateY(0) rotate(840deg) scale(1.03, .95); }
-  88% { transform: translateY(-24px) rotate(1000deg); }
-  100% { transform: translateY(0) rotate(1080deg); }
-}
-@keyframes land { 0% { transform: scale(1.18); } 60% { transform: scale(.94); } 100% { transform: scale(1); } }
+.dice-overlay button.is-waiting { visibility: hidden; }
+.die-stage { display: grid; place-items: center; width: min(100%, 420px); height: min(420px, 55vh); }
+.die-flat { font: 800 140px/1 Georgia, serif; }
 @media (prefers-reduced-motion: reduce) {
-  .die, .die.is-done, .my-card-button img, .dice-overlay { animation: none; }
+  .dice-overlay, .flip-front::after { animation: none !important; }
   .game button, .install-app button { transition: none !important; }
 }

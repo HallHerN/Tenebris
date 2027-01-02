@@ -3,6 +3,7 @@ import { CARD_BACK, cardImage, type PlayableRole } from "../domain/deck";
 import { ROLE_LABELS } from "../domain/game";
 import { getCharacterAbility } from "../domain/characterAbilities";
 import type { TeamMember } from "../services/night";
+import FlipCard from "./FlipCard";
 
 export default function MyCard({ role, isDead = false, team = [], children }: { role: PlayableRole; isDead?: boolean; team?: TeamMember[]; children?: ReactNode }) {
   // Começa virada para ninguém ao lado ver sem querer.
@@ -19,8 +20,9 @@ export default function MyCard({ role, isDead = false, team = [], children }: { 
     <div className="my-card">
       <button className={isDead ? "my-card-button is-dead" : "my-card-button"} type="button" onClick={() => { setVisible((value) => !value); setChanged(false); }} aria-label={visible ? "Esconder minha carta" : "Ver minha carta"}>
         <span className="card-art-wrap">
-          <img src={(visible && cardImage(role)) || CARD_BACK} alt={visible ? ROLE_LABELS[role] : "Carta virada"} />
-          {visible && !cardImage(role) && <strong className="card-name">{ROLE_LABELS[role]}</strong>}
+          <FlipCard open={visible} front={cardImage(role)} back={CARD_BACK} frontAlt={ROLE_LABELS[role]} backAlt="Carta virada">
+            {!cardImage(role) && <strong className="card-name">{ROLE_LABELS[role]}</strong>}
+          </FlipCard>
           {isDead && (
             <span className="death-stamp" aria-label="Personagem morto">
               <span className="death-sigil" aria-hidden="true">✕</span>

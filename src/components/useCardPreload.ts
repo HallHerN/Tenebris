@@ -7,5 +7,7 @@ export function useCardPreload() {
     for (const source of [CARD_BACK, ...PLAYABLE_ROLES.map((role) => cardImage(role))]) {
       if (source) new Image().src = source;
     }
+    // O dado 3D também chega antes da primeira rolagem.
+    import("./dice3d").catch(() => {});
   }, []);
 }
