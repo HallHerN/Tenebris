@@ -20,6 +20,7 @@ import WinnerBanner from "./WinnerBanner";
 import { DISCUSSION_SKIPPED } from "../domain/voting";
 import { useScreenAwake } from "../services/wakeLock";
 import { useKeepMasterAwake } from "../services/aiMaster";
+import Notices from "./Notices";
 import NightMaster from "./NightMaster";
 import { isVillain, sitsOutNight } from "../domain/night";
 import {
@@ -113,7 +114,8 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
   const villain = (!isAdmin || mode === "ai") && isVillain(roles[user.uid]);
   useScreenAwake(Boolean(room && room.phase !== "finished"));
-  useKeepMasterAwake(Boolean(room && room.phase !== "finished" && (room.phase === "lobby" || mode === "ai")));
+  // Os avisos saem do mesmo serviço, então ele fica acordado nos dois modos.
+  useKeepMasterAwake(Boolean(room && room.phase !== "finished"));
   useEffect(() => {
     if (!villain) return;
     return watchEvilTeam(code, setTeam, (reason) => setError(roomErrorMessage(reason)));
@@ -307,6 +309,7 @@ export default function Room({ code, user, onLeave }: { code: string; user: User
 
       <div hidden={view !== "now" && view !== "lobby"}>
         {inventory[user.uid]?.note && <p className="announcement">{inventory[user.uid].note}</p>}
+        {me && room.phase !== "finished" && <Notices user={user} code={code} />}
         <div className="my-cards">
           {currentRole && (
             <MyCard role={currentRole} isDead={me?.status === "dead"} team={villain ? team.filter((member) => member.id !== user.uid) : []}>

@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx index.ts",
-    "test": "tsx --test --test-concurrency=1 test/engine.test.ts"
+    "test": "tsx --test --test-concurrency=1 test/engine.test.ts test/notify.test.ts"
   },
   "dependencies": {
     "firebase-admin": "^13.4.0",

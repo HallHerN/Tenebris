@@ -1,8 +1,9 @@
-/** Aviso por notificação. Por enquanto, só o teste que o jogador pede no próprio aparelho. */
+/** Aviso por notificação: registro dos aparelhos, envio nas partidas e o teste do próprio jogador. */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getAuth } from "firebase-admin/auth";
 import type { Firestore } from "firebase-admin/firestore";
 import webpush, { type PushSubscription } from "web-push";
+import type { Audience, Notice } from "./notify";
 
 const SUBJECT = "https://tenebris-e5cs.onrender.com";
 const DELAY = 10_000;
@@ -31,6 +32,31 @@ export function allowedEndpoint(endpoint: unknown): boolean {
   } catch { return false; }
 }
 
+const TEXT: Record<Notice, string> = { screen: "Olhe sua tela", discussion: "A discussão acabou" };
+
+async function deliver(db: Firestore, subscription: PushSubscription, notice: Notice) {
+  const { publicKey, privateKey } = await vapid(db);
+  await webpush.sendNotification(subscription, JSON.stringify({ title: "Tenebris", body: TEXT[notice] }), {
+    vapidDetails: { subject: SUBJECT, publicKey, privateKey }, TTL: 60, urgency: "high",
+  });
+}
+
+/** Avisa os aparelhos registrados na sala; os que deixaram de existir são apagados. */
+export async function sendNotice(db: Firestore, code: string, to: Audience, notice: Notice): Promise<void> {
+  const room = db.collection("rooms").doc(code);
+  let docs = (await room.collection("push").get()).docs;
+  if (Array.isArray(to)) docs = docs.filter((item) => to.includes(item.id));
+  else {
+    const players = (await room.collection("players").get()).docs;
+    const members = new Set(players.filter((item) => to === "all" || item.data().status === "alive").map((item) => item.id));
+    docs = docs.filter((item) => members.has(item.id));
+  }
+  await Promise.all(docs.map((item) => deliver(db, item.data().subscription, notice).catch(async (error) => {
+    if (error.statusCode === 404 || error.statusCode === 410) await item.ref.delete();
+    else console.error("aviso", error.statusCode ?? error);
+  })));
+}
+
 async function read(request: IncomingMessage): Promise<string> {
   let body = "";
   for await (const chunk of request) {
@@ -43,7 +69,7 @@ async function read(request: IncomingMessage): Promise<string> {
 /** Devolve true quando o pedido era deste módulo. */
 export function handlePush(db: Firestore | undefined, request: IncomingMessage, response: ServerResponse): boolean {
   const path = request.url?.split("?")[0];
-  if (path !== "/aviso/chave" && path !== "/aviso/teste") return false;
+  if (path !== "/aviso/chave" && path !== "/aviso/teste" && path !== "/aviso/registrar") return false;
   const reply = (status: number, body: object) => {
     response.writeHead(status, {
       "Content-Type": "application/json", "Access-Control-Allow-Origin": "*",
@@ -58,16 +84,22 @@ export function handlePush(db: Firestore | undefined, request: IncomingMessage, 
     let uid: string;
     try { uid = (await getAuth().verifyIdToken((request.headers.authorization ?? "").replace("Bearer ", ""))).uid; }
     catch { return reply(401, {}); }
-    const subscription = JSON.parse(await read(request)) as PushSubscription;
+    const body = JSON.parse(await read(request));
+    const subscription = (path === "/aviso/registrar" ? body?.subscription : body) as PushSubscription;
     if (request.method !== "POST" || !allowedEndpoint(subscription?.endpoint)) return reply(400, {});
+    if (path === "/aviso/registrar") {
+      const code = String(body.code ?? "");
+      if (!/^[A-Za-z0-9]{1,20}$/.test(code)) return reply(400, {});
+      const room = db.collection("rooms").doc(code);
+      if (!(await room.collection("players").doc(uid).get()).exists) return reply(403, {});
+      await room.collection("push").doc(uid).set({ subscription: { endpoint: subscription.endpoint, keys: subscription.keys } });
+      return reply(200, {});
+    }
     if (waiting.has(uid)) return reply(429, {});
-    const { publicKey, privateKey } = await vapid(db);
     waiting.add(uid);
     setTimeout(() => {
       waiting.delete(uid);
-      webpush.sendNotification(subscription, JSON.stringify({ title: "Tenebris", body: "Olhe sua tela" }), {
-        vapidDetails: { subject: SUBJECT, publicKey, privateKey }, TTL: 60, urgency: "high",
-      }).catch((error) => console.error("aviso", error.statusCode ?? error));
+      deliver(db, subscription, "screen").catch((error) => console.error("aviso", error.statusCode ?? error));
     }, DELAY);
     reply(202, {});
   })().catch((error) => { console.error("aviso", error); if (!response.headersSent) reply(500, {}); });

@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { cert, initializeApp } from "firebase-admin/app";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { step } from "./engine";
-import { handlePush } from "./push";
+import { handlePush, sendNotice } from "./push";
+import { watchNotices } from "./notify";
 
 const key = process.env.FIREBASE_SERVICE_ACCOUNT;
 
@@ -53,6 +54,7 @@ if (key) {
   initializeApp({ credential: cert(JSON.parse(key)) });
   db = getFirestore();
   watchRooms();
+  watchNotices(db, (code, to, notice) => { sendNotice(db, code, to, notice).catch((error) => console.error("aviso", code, error)); });
 } else {
   console.warn("Defina a variável FIREBASE_SERVICE_ACCOUNT.");
 }
