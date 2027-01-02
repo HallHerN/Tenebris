@@ -623,3 +623,5 @@ html { transition: background-color 700ms ease; }
 .game .my-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .game .my-cards:has(> .my-card:nth-of-type(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .game .my-cards:not(:has(> .my-card:nth-of-type(2))) { grid-template-columns: minmax(0, 1fr); }
+/* Sem item, a carta do personagem ganha destaque. */
+.game .my-cards:not(:has(> .my-card:nth-of-type(2))) .my-card > button { max-width: 240px; }
