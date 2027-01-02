@@ -29,7 +29,7 @@ export async function subscribe(): Promise<PushSubscription> {
     ?? await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toBytes(publicKey) });
 }
 
-export async function postPush(user: User, path: "teste" | "registrar", body: unknown): Promise<Response> {
+export async function postPush(user: User, path: "registrar", body: unknown): Promise<Response> {
   return fetch(`${base()}/aviso/${path}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${await user.getIdToken()}`, "Content-Type": "application/json" },
